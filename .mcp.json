@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "vision": {
+      "command": "cargo",
+      "args": ["run", "--release", "-p", "vision-mcp"]
+    }
+  }
+}

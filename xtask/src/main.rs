@@ -121,7 +121,9 @@ fn cmd_deploy() {
         std::process::exit(1);
     }
     build_to("docs");
-    println!("\nTo publish, commit docs/ and enable GitHub Pages → \"Deploy from a branch\" → /docs.");
+    println!(
+        "\nTo publish, commit docs/ and enable GitHub Pages → \"Deploy from a branch\" → /docs."
+    );
 }
 
 fn check_mdbook() -> bool {
@@ -831,13 +833,11 @@ fn build_single_epub(
         } else {
             content
         };
-        fs::write(src_dir.join(name), processed)
-            .map_err(|e| format!("write {name}: {e}"))?;
+        fs::write(src_dir.join(name), processed).map_err(|e| format!("write {name}: {e}"))?;
     }
 
     // Write CSS
-    fs::write(work.join("epub-code.css"), EPUB_CSS)
-        .map_err(|e| format!("write css: {e}"))?;
+    fs::write(work.join("epub-code.css"), EPUB_CSS).map_err(|e| format!("write css: {e}"))?;
 
     // Write book.toml
     // NOTE: mdbook-epub uses title as the EPUB filename, so it must not
@@ -867,8 +867,7 @@ default-theme = "light"
 additional-css = ["epub-code.css"]
 "#
     );
-    fs::write(work.join("book.toml"), book_toml)
-        .map_err(|e| format!("write book.toml: {e}"))?;
+    fs::write(work.join("book.toml"), book_toml).map_err(|e| format!("write book.toml: {e}"))?;
 
     // Run mdbook build — use status() (not output()) because mdbook-epub
     // communicates via STDIN/STDOUT pipe with mdbook.
@@ -880,7 +879,10 @@ additional-css = ["epub-code.css"]
 
     if !status.success() {
         // Keep work dir for debugging
-        return Err(format!("mdbook build failed (work dir: {})", work.display()));
+        return Err(format!(
+            "mdbook build failed (work dir: {})",
+            work.display()
+        ));
     }
 
     // Find and copy EPUB file
@@ -951,11 +953,12 @@ fn render_mermaid_to_png(mermaid_code: &str, idx: usize, images_dir: &Path) -> O
             Ok(resp) => {
                 let mut reader = resp.into_reader();
                 let mut buf = Vec::new();
-                if std::io::Read::read_to_end(&mut reader, &mut buf).is_ok() && buf.len() > 200 {
-                    if fs::write(&img_path, &buf).is_ok() {
-                        println!("    [mermaid] rendered diagram {}", idx);
-                        return Some(format!("images/mermaid-{:02}.png", idx));
-                    }
+                if std::io::Read::read_to_end(&mut reader, &mut buf).is_ok()
+                    && buf.len() > 200
+                    && fs::write(&img_path, &buf).is_ok()
+                {
+                    println!("    [mermaid] rendered diagram {}", idx);
+                    return Some(format!("images/mermaid-{:02}.png", idx));
                 }
                 if attempt < 3 {
                     thread::sleep(Duration::from_secs(2));
@@ -968,7 +971,10 @@ fn render_mermaid_to_png(mermaid_code: &str, idx: usize, images_dir: &Path) -> O
             }
         }
     }
-    eprintln!("    [mermaid] FAILED diagram {}, keeping as code block", idx);
+    eprintln!(
+        "    [mermaid] FAILED diagram {}, keeping as code block",
+        idx
+    );
     None
 }
 
