@@ -1,31 +1,59 @@
 # 6. 手工构建 Future
 
 > **你将学到什么：**
-> - 通过基于线程的唤醒机制实现 `TimerFuture`
-> - 构建 `Join` 组合器（combinator）：同时运行两个 Future
-> - 构建 `Select` 组合器：竞速两个 Future
-> - 组合器的组合方式——Future 层层嵌套
+> - 亲手做一个 `TimerFuture`：让一个后台线程帮它计时，时间一到就把执行器叫回来
+> - 亲手做一个 `Join` 组合器（combinator）：让两个 Future 同时往前走，两个都做完才算完
+> - 亲手做一个 `Select` 组合器：让两个 Future 竞速（赛跑），谁先做完就要谁的结果
+> - 组合器是怎样一层套一层的——Future 里面再装 Future
 
-## 一个简单的 TimerFuture
+> **📖 名词解释**（看不懂没关系，后面还会细讲）
+> - **Future（取餐小票）**：代表“一件将来才会有结果的事”。
+> - **poll（轮询）**：催单，问一句“好了吗？”
+> - **执行器 / 运行时（Executor / Runtime）**：负责催单的服务台，不停地推动 Future 往前走。
+> - **Waker（取餐呼叫铃）**：事情有进展时按一下铃，叫执行器再来问一次。
+> - **线程（thread）**：程序里一条独立干活的流水线，可以想成一个工人。
+> - **组合器（combinator）**：一种里面装着别的 Future 的 Future。执行器只问它，它再去问装在里面的那几个（装在里面的，叫子 Future）。这一章的 `Join`、`Select`，还有练习里的 `RetryFuture`，都是组合器。
 
-现在让我们从头开始构建真实、有用的 Future。这将巩固第 2-5 章的理论。
+## 一个简单的 TimerFuture：用后台线程计时
 
-### TimerFuture：完整示例
+前面几章讲的都是道理。这一章我们从零开始，亲手做出几个真正能用的 Future。做完它们，第 2 章到第 5 章讲的理论就落到实处了。
+
+### TimerFuture：完整的例子
+
+`TimerFuture`（timer 就是“计时器”）是一个“等够时间才算做完”的 Future。你告诉它要等多久，它就等多久。它不交出任何结果，只负责“等”。
+
+> **💡 生活比喻**
+> 你在快餐店点了一道“等一会儿才好”的菜。后厨和盯计时器的人是两个人，他们共用一个上锁的柜子。柜子里放着两样东西：一块写着“好了没”的牌子，和一个放呼叫铃的抽屉。
+>
+> 1. 菜一下单，后厨就派一个人去盯计时器。
+> 2. 服务台来催单时，后厨打开柜子看牌子。牌子是“好了”，就直接上菜。
+> 3. 牌子还没翻，后厨就把服务台这次带来的呼叫铃放进抽屉（里面要是有旧的，就换掉），然后回答“还没好”。
+> 4. 盯计时器的人时间一到，也打开柜子：把牌子翻成“好了”，再看一眼抽屉——里面有铃，就拿出来按响。服务台听到铃，回来再催一次单，这一次就上菜了。
+>
+> 对应到程序里：这道菜是 `TimerFuture`；共用的柜子是 `Arc` 套着 `Mutex`（`Arc` 的意思是“几个人共用一件东西”，`Mutex` 的意思是“一次只能一个人打开”）；牌子是 `completed`；抽屉是 `waker`；盯计时器的人是后台线程；服务台催单，是执行器调用 `poll()`；回答“还没好”是 `Poll::Pending`，上菜是 `Poll::Ready(())`。
+
+> **📖 名词解释**
+> - **`Arc`**：几个人共用一件东西，上面记着“现在有几人在用”，最后一个走的人负责关灯。`Arc::clone` 只是多记一个使用的人，不复制东西本身。
+> - **`Mutex`**：一间一次只能进一个人的房间。进去要拿钥匙（加锁），出来把钥匙还回去（解锁）。比喻里的柜子就是它。
+> - **锁（lock）**：上面说的“钥匙”。谁拿着钥匙，谁就能打开柜子；别人只能在外面等。
+> - **`Option`**：盒子里可能有东西，也可能没有。有，叫 `Some`；没有，叫 `None`。
+> - **`()`**：一种“什么结果都不带”的类型。`TimerFuture` 做完只是告诉你一声“时间到了”，不交出任何东西。
+> - **阻塞（blocking）**：站在原地干等，什么都不做，直到等的事情发生。
 
 ```rust
 // ===========================================================================
-// 核心概念：TimerFuture 演示了一个完整 Future 实现的三要素：
-// 1. 状态存储 —— SharedState 保存 completed 标志和 Waker
-// 2. poll() 实现 —— 检查状态，Pending 时注册 Waker，Ready 时返回
-// 3. Waker 注册 —— 后台线程完成时通过 Waker 通知执行器（executor）重新轮询
+// 核心概念：TimerFuture 把“做一个 Future 必须有的三样东西”都演示了一遍：
+// 1. 状态存储 —— 用 SharedState 记住两件事：时间到了没有（completed），还有呼叫铃（Waker）
+// 2. poll() 实现 —— 被问的时候看一眼状态：没好，就留下呼叫铃、回答 Pending；好了，就回答 Ready
+// 3. Waker 注册 —— 后台线程时间一到就按铃，通知执行器（executor）再来问一次（重新轮询）
 //
-// 设计理由：
-// - Arc<Mutex<>> 让主线程和计时线程安全共享状态
-// - Waker 存储在 Option 中，保证只有最后一次 poll 的 Waker 会被唤醒
-// - 线程在 wake() 前 take() Waker，避免重复唤醒同一个 Waker
+// 为什么这样设计：
+// - Arc<Mutex<...>>：让主线程和计时线程放心地共用同一份状态，不会同时乱改
+// - Waker 放在 Option 里：只留最后一次 poll 存下的那一只铃，要按铃也只按它
+// - 线程按铃前先 take() 把铃取出来：同一只铃不会被按两次
 //
-// ⚠️ 生产环境注意：每个 TimerFuture 创建一个 OS 线程——适合学习，
-// 生产代码应使用 tokio::time::sleep（基于共享的计时器轮，零额外线程）。
+// ⚠️ 正式项目注意：每造一个 TimerFuture，就要多开一个操作系统（OS）线程——拿来学习可以，
+// 正式代码应该用 tokio::time::sleep（它用的是大家共用的计时器轮，一个额外的线程都不开）。
 // ===========================================================================
 
 use std::future::Future;
@@ -37,36 +65,36 @@ use std::time::{Duration, Instant};
 
 pub struct TimerFuture {
     shared_state: Arc<Mutex<SharedState>>,
-    // → Arc：多个所有者（主 Future + 后台线程）
-    // → Mutex：互斥访问（主线程 poll 时读，后台线程完成时写）
+    // → Arc：这件东西可以有好几个“主人”一起用（这里是主 Future 和后台线程）
+    // → Mutex：一次只让一个人进来（主线程 poll 时进来读，后台线程时间到了进来写）
 }
 
 struct SharedState {
-    completed: bool,        // → 计时是否已到
-    waker: Option<Waker>,   // → 存储执行器提供的 Waker，完成后用它来唤醒
+    completed: bool,        // → 时间到了没有（到了就是 true）
+    waker: Option<Waker>,   // → 存着执行器带来的呼叫铃（Waker），时间到了就拿它来按
 }
 
 impl TimerFuture {
     pub fn new(duration: Duration) -> Self {
         let shared_state = Arc::new(Mutex::new(SharedState {
-            completed: false,   // → 初始：计时未到
-            waker: None,        // → 初始：尚无 Waker（poll 时才设置）
+            completed: false,   // → 一开始：时间还没到
+            waker: None,        // → 一开始：还没有呼叫铃（等 poll 的时候才存进来）
         }));
 
-        // → 创建后台线程，在指定时长后将 completed 置为 true
+        // → 开一个后台线程，让它睡够指定的时间，然后把 completed 改成 true
         let thread_shared_state = Arc::clone(&shared_state);
-        //                            ^^^^^^^^^ clone Arc：增加引用计数，共享同一个 Mutex
+        //                            ^^^^^^^^^ clone：多记一个“一起用的人”，指的还是同一个 Mutex
         thread::spawn(move || {
-            thread::sleep(duration);   // → 阻塞等待（仅此线程被阻塞）
+            thread::sleep(duration);   // → 这个线程原地睡够这么久（这叫“阻塞”：只有它自己在干等，别人照常干活）
             let mut state = thread_shared_state.lock().unwrap();
-            //                              ^^^^ 获取锁，内部可变性
-            state.completed = true;    // → 标记完成
+            //                              ^^^^ 拿钥匙开柜子（获取锁）。柜子是共用的，照样能改里面的东西
+            state.completed = true;    // → 把牌子翻成“时间到了”
 
-            // → 如果已有 Waker 注册（说明 Future 已被 poll），唤醒执行器
+            // → 如果抽屉里已经有呼叫铃（说明执行器已经来问过了），就按铃叫执行器
             if let Some(waker) = state.waker.take() {
-                //                       ^^^^ take() 取出 Waker 并置 None
-                //                       防止重复唤醒同一个 Waker
-                waker.wake(); // → 通知执行器：这个 Future 可以重新轮询了
+                //                       ^^^^ take()：把铃取出来，同时把抽屉清空（变回 None），
+                //                       这样同一只铃不会被按第二次
+                waker.wake(); // → 告诉执行器：“这个 Future 可以再来问一次了”
             }
         });
 
@@ -75,25 +103,25 @@ impl TimerFuture {
 }
 
 impl Future for TimerFuture {
-    type Output = ();  // → TimerFuture 不产生有意义的值，仅等待
+    type Output = ();  // → 这个 Future 不交出任何有意义的结果，它只负责“等够时间”
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        // → 获取锁，读取共享状态
+        // → 拿钥匙打开柜子（获取锁），看看里面的状态
         let mut state = self.shared_state.lock().unwrap();
 
         if state.completed {
-            // → 计时已到，返回 Ready
+            // → 时间到了：回答“好了”（Ready）
             Poll::Ready(())
         } else {
-            // → 计时未到，存储 Waker 并返回 Pending
-            // ⚠️ 重要：每次都更新 Waker，因为执行器可能在两次 poll 之间
-            // 更换了 Waker（例如任务被移动到不同线程）
+            // → 时间还没到：存下呼叫铃，回答“还没好”（Pending）
+            // ⚠️ 重要：每一次都要重新存一遍，因为执行器可能在两次 poll 之间
+            // 换了一只新的铃（比如任务被挪到了另一个线程上）
             state.waker = Some(cx.waker().clone());
-            //                      ^^^^^ 从 Context 获取当前 Waker
-            //                            ^^^^^ clone 复制 Waker（Waker 内部是 Arc）
+            //                      ^^^^^ 从执行器带来的 Context 里取出现在这只铃
+            //                            ^^^^^ clone 是复制一份铃（Waker 里面是 Arc）
             Poll::Pending
-            // → 返回 Pending 后，执行器会将此 Future 放入等待队列，
-            // 直到后台线程调用 waker.wake() 将其重新加入就绪队列
+            // → 回答 Pending 以后，执行器会把这个 Future 放进“等待队列”，
+            // 直到后台线程按铃（waker.wake()），它才被重新放回就绪队列
         }
     }
 }
@@ -102,54 +130,79 @@ impl Future for TimerFuture {
 // async fn example() {
 //     println!("Starting timer...");
 //     TimerFuture::new(Duration::from_secs(2)).await;
-//     // → .await 会调用 poll()，第一次返回 Pending，
-//     // 2 秒后 Waker 被触发，执行器重新 poll，返回 Ready
+//     // → .await 会去调用 poll()：第一次得到的是 Pending（还没好）；
+//     // 2 秒后计时线程按铃，执行器再来 poll，这次得到 Ready（好了）
 //     println!("Timer done!");
 // }
 ```
 
-### Join：同时运行两个 Future
+牌子和铃，为什么要放进同一个上锁的柜子？因为计时线程和执行器是两个工人，同时在干活。有了锁，一个在柜子里的时候，另一个只能在外面等。这样“翻牌子”和“看牌子”就不会撞车：要么计时线程先改完，`poll()` 一看牌子就知道好了；要么 `poll()` 先看完、存好铃，计时线程一定能按到铃。不会出现“牌子翻好了，铃却没按上，执行器也再没回来”的情况。
 
-`Join` 同时轮询两个 Future，并在两者都完成时返回结果。这就是 `tokio::join!` 宏的内部原理：
+### Join：让两个 Future 一起往前走
+
+`Join` 是这一章的第一个组合器。它会同时轮询两个 Future，等两个都做完了，把两个结果一起交出来。平时用的 `tokio::join!` 宏，里面就是这个原理。（宏是“会写代码的代码”：编译之前，它像盖章一样，替你盖出一模一样的一段代码。）
+
+> **💡 生活比喻**
+> 你同时点了一份汉堡和一杯可乐，两样都要。你不想分别去两个窗口催，于是收银台给了你一张**总小票**。服务台只问这张总小票“好了吗”；总小票自己会去问它管着的两张小票：
+>
+> - 汉堡好了，就把汉堡放进取餐区，记一笔“汉堡：已完成”。
+> - 可乐还没好，就记一笔“可乐：还在做”。
+> - 只要还有一样没好，总小票就回答服务台：“还没好。”
+> - 两样都进了取餐区，总小票把它们打包成一袋，一起交给你。
+>
+> 已经好的那一样，下次就不用再去问了，只问还没好的那一样。打包的时候，两样东西从取餐区被拿走，那两笔记录也就改成了“已取走”。
+>
+> 对应到程序里：总小票是 `Join`；它管着的两张小票是两个子 Future；“还在做 / 已完成 / 已取走”这三种记录，就是 `MaybeDone` 的三种状态；取餐区里的汉堡，是 `Done` 里存着的结果；最后打包成一袋，是把两个结果配成一个元组交出去。
+
+> **📖 名词解释**
+> - **元组（tuple）**：把几个值按顺序配成一组，比如 `(a, b)`。
+> - **`Pin` 和 `Unpin`**：`Pin` 把东西钉在原地，不许它搬家。`Unpin` 是一个“可以随便挪动”的标记：带这个标记的类型，钉不钉都无所谓；不带的写成 `!Unpin`，表示“必须钉住”。`async` 块做出来的 Future 就不带这个标记。
+> - **`Pin::new()`**：给一个东西套上 `Pin` 包装。它只肯给带 `Unpin` 标记的类型用。
+> - **`get_mut()`**：从钉着的 `Pin` 里拿出普通的可写借用。它也只肯给带 `Unpin` 标记的类型用，所以用不着 `unsafe`（拆掉安全护栏：编译器不再替你把关，出了问题自己负责）。
+> - **`Box::pin()`**：把东西放到堆（仓库）里，再钉住。这样包出来的东西永远带 `Unpin` 标记，因为仓库里的东西本来就不搬家。
+> - **可变引用（`&mut`）**：借来用，而且可以改。
+> - **模式匹配（`match`、`if let`）**：看盒子里是哪一种情况，是哪一种就走哪条路。
+> - **`mem::replace`**：把一个格子里的东西换出来，同时放一个占位的进去，格子不会空着。
+> - **`unreachable!()`**：一句保证：“走不到这里。”真走到了，程序就报错停下，说明代码写错了。
 
 ```rust
 // ===========================================================================
-// 核心概念：Join<A, B> 是一个 Future 组合器——本身是 Future，内部包装了
-// 两个子 Future。每次 poll() 同时推进两个子 Future，直到两者都完成。
+// 核心概念：Join<A, B> 是一个 Future 组合器——它自己是一个 Future，里面包着
+// 两个子 Future。每次 poll() 时，把两个子 Future 各往前推一把，直到两个都做完。
 //
-// 设计理由：
-// 1. MaybeDone 枚举追踪每个子 Future 的状态（Pending/Done/Taken）
-// 2. 手动实现 Unpin——因为我们只和 Unpin 子 Future 配合使用，
-//    且不会将 Pin 投影到字段上，这样做是安全的
-// 3. get_mut() 依赖 Unpin 实现——如果 Self: Unpin，则 Pin<&mut Self>
-//    可以直接安全地通过 get_mut() 拿到 &mut Self
-// 4. Taken 状态用于在匹配时安全地取走输出值（mem::replace 而非 move）
+// 为什么这样设计：
+// 1. 用 MaybeDone 这个“多选一”的盒子，记住每个子 Future 现在的状态（Pending / Done / Taken）
+// 2. 手动为 Join 实现 Unpin——因为我们只跟带 Unpin 标记的子 Future 配合，
+//    而且不会把“钉住”的保证传给里面的字段（专业叫法：Pin 投影），这样做是安全的
+// 3. get_mut() 要有 Unpin 才能用——如果 Self: Unpin，就能从 Pin<&mut Self>
+//    里直接、安全地用 get_mut() 拿到 &mut Self（普通的可写借用）
+// 4. Taken 这个状态，是为了在 match 里安全地把结果取出来（用 mem::replace，而不是直接 move）
 // ===========================================================================
 
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-/// 并发轮询两个 Future，在两者都完成时返回它们的输出元组
+/// 让两个 Future 并发地被轮询，两个都做完时，把它们的结果配成一对（元组）交出来
 pub struct Join<A, B>
 where
     A: Future,
     B: Future,
 {
-    a: MaybeDone<A>,   // → 第一个子 Future 的状态追踪器
-    b: MaybeDone<B>,   // → 第二个子 Future 的状态追踪器
+    a: MaybeDone<A>,   // → 记着第一个子 Future“做到哪一步了”
+    b: MaybeDone<B>,   // → 记着第二个子 Future“做到哪一步了”
 }
 
-/// 追踪单个子 Future 的三态状态
+/// 记住一个子 Future 的状态：一共三种，只能是其中一种
 enum MaybeDone<F: Future> {
-    Pending(F),          // → 仍在执行中，持有 Future 本体
-    Done(F::Output),     // → 已完成，持有输出值
-    Taken,               // → 输出已被取走（用于 mem::replace 的中间状态）
+    Pending(F),          // → 还没做完：盒子里装着子 Future 本身
+    Done(F::Output),     // → 做完了：盒子里装着它的结果
+    Taken,               // → 结果已经被取走了（mem::replace 换进来占位的那种状态）
 }
 
-// → 手动为 Join 实现 Unpin。由于我们只和 Unpin 子 Future 配合，
-// 且不会把 Pin 投射到字段上，这是安全的。
-// 有了 Unpin，poll() 中就可以安全地使用 self.get_mut()。
+// → 手动为 Join 实现 Unpin。因为我们只跟带 Unpin 标记的子 Future 配合，
+// 而且不会把“钉住”的保证传给里面的字段（Pin 投影），所以这样做是安全的。
+// 有了 Unpin，poll() 里就能放心地用 self.get_mut()。
 impl<A: Future + Unpin, B: Future + Unpin> Unpin for Join<A, B> {}
 
 impl<A, B> Join<A, B>
@@ -159,7 +212,7 @@ where
 {
     pub fn new(a: A, b: B) -> Self {
         Join {
-            a: MaybeDone::Pending(a), // → 初始：两者都处于 Pending 状态
+            a: MaybeDone::Pending(a), // → 一开始：两个都记成“还没做完”（Pending）
             b: MaybeDone::Pending(b),
         }
     }
@@ -174,72 +227,84 @@ where
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.get_mut();
-        //      ^^^^^^^ 由于 Self: Unpin，可以安全获取 &mut Self
-        //              无需 unsafe 的 Pin 投影
+        //      ^^^^^^^ 因为 Self: Unpin，可以放心地拿到 &mut Self（可写借用）
+        //              用不着 unsafe 的 Pin 投影
 
-        // → 如果 A 尚未完成，轮询 A
+        // → 如果 A 还没做完，就问一问 A
         if let MaybeDone::Pending(ref mut fut) = this.a {
-            //  ^^^^^^^^^^^^^^^ 模式匹配：仅在 Pending 状态下才匹配
-            //                  ref mut fut：获取对内部 Future 的可变引用
+            //  ^^^^^^^^^^^^^^^ 模式匹配：只有 A 处在 Pending 状态时，才会进到这个分支
+            //                  ref mut fut：借来里面那个子 Future，而且可以改它（可变引用）
             if let Poll::Ready(val) = Pin::new(fut).poll(cx) {
-                //  ^^^^^^^^^^^^^^^^^ Pin::new()：为子 Future 创建 Pin 包装
-                //  注意：这里要求子 Future: Unpin，所以 Pin::new() 安全
+                //  ^^^^^^^^^^^^^^^^^ Pin::new()：给子 Future 套上一层 Pin 包装
+                //  注意：这里要求子 Future 带 Unpin 标记，所以 Pin::new() 才是安全的
                 this.a = MaybeDone::Done(val);
-                // → A 完成：将状态从 Pending 切换为 Done，保存结果
+                // → A 做完了：把状态从 Pending 换成 Done，把结果存好
             }
         }
 
-        // → 如果 B 尚未完成，轮询 B（逻辑与 A 相同）
+        // → 如果 B 还没做完，就问一问 B（做法和 A 一模一样）
         if let MaybeDone::Pending(ref mut fut) = this.b {
             if let Poll::Ready(val) = Pin::new(fut).poll(cx) {
                 this.b = MaybeDone::Done(val);
-                // → B 完成：切换到 Done 状态
+                // → B 做完了：换成 Done 状态
             }
         }
 
-        // → 检查两者是否都已完成
+        // → 看看两个是不是都做完了
         match (&this.a, &this.b) {
             (MaybeDone::Done(_), MaybeDone::Done(_)) => {
-                // → 两者都完成，安全地取出输出值
-                // 使用 mem::replace 而非直接 move：因为 match 中只能通过引用访问
+                // → 两个都做完了：把结果安全地取出来
+                // 这里用 mem::replace，而不是直接把值 move 走：
+                // 因为上面的 match 是“借着看”（&）的，借着看的东西不能直接拿走
                 let a_val = match std::mem::replace(&mut this.a, MaybeDone::Taken) {
-                    //              ^^^^^^^^^^^^^^^^^ 将 this.a 替换为 Taken，
-                    //              同时返回原来的值（所有权的转移）
+                    //              ^^^^^^^^^^^^^^^^^ 把 this.a 里的东西换成 Taken（占位），
+                    //              同时把原来的值交出来（所有权转到我们手上）
                     MaybeDone::Done(v) => v,   // → 取出 A 的结果
-                    _ => unreachable!(),       // → 已知是 Done，不可能走这里
+                    _ => unreachable!(),       // → 刚才确认过是 Done，走不到这一行
                 };
                 let b_val = match std::mem::replace(&mut this.b, MaybeDone::Taken) {
                     MaybeDone::Done(v) => v,   // → 取出 B 的结果
                     _ => unreachable!(),
                 };
                 Poll::Ready((a_val, b_val))
-                // → 返回两个结果的元组
+                // → 把两个结果配成一对（元组），一起交出去
             }
-            _ => Poll::Pending, // → 至少一个仍在 Pending，继续等待
+            _ => Poll::Pending, // → 至少有一个还没做完，继续等
         }
     }
 }
 
-// 用法（async 块是 !Unpin，所以用 Box::pin 包裹它们以满足 Unpin 约束）：
+// 用法（async 块做出来的 Future 是 !Unpin——必须钉住的那一种，
+// 所以要先用 Box::pin 包一下，才能满足 Join 对“子 Future 必须带 Unpin 标记”的要求）：
 // let (page1, page2) = Join::new(
-//     Box::pin(http_get("https://example.com/a")), // → 堆分配 + 固定
-//     Box::pin(http_get("https://example.com/b")), // → 堆分配 + 固定
+//     Box::pin(http_get("https://example.com/a")), // → 堆分配（放进仓库）+ 钉住
+//     Box::pin(http_get("https://example.com/b")), // → 堆分配（放进仓库）+ 钉住
 // ).await;
-// → 两个请求同时在同一个线程上交错执行！
+// → 两个请求在同一个线程上同时、交替地往前做！
 ```
 
-> **关键洞察**：这里的"并发"指的是*在同一线程上交错的协作式多任务*。
-> Join 不生成任何线程——它在同一个 `poll()` 调用中轮询两个 Future。
+**为什么要给 `Join` 贴上 `Unpin` 标记？** `poll()` 拿到手的是一个钉着的 `Pin<&mut Self>`。可 `Join` 要改里面的 `a` 和 `b`，需要的是普通的可写借用。`get_mut()` 能换到可写借用，但它只认带 `Unpin` 标记的类型。所以 `Join` 得先给自己贴上这个标记，就是代码里那一行给 `Join` 实现 `Unpin` 的空实现。这样贴安全吗？安全。因为 `Join` 里装的子 Future 都带着标记，挪动了也没关系；而且 `Join` 从头到尾没有对里面的字段许下“你不许搬家”的承诺。
+
+贴上标记以后，`Join` 里面只能装带 `Unpin` 标记的子 Future。因为问它们要用 `Pin::new()`，而 `Pin::new()` 也只认带标记的。`async` 块做出来的 Future 不带标记，所以代码最后的使用示例里，要先用 `Box::pin()` 把它们包一下。
+
+> **关键洞察**：这里说的“并发”，指的是*在同一个线程上交替进行的“协作式多任务”*。
+> `Join` 一个线程也不多开——它是在同一个 `poll()` 调用里，把两个 Future 各问一遍。
 > 这是协作式并发，不是并行。
+
+> **📖 名词解释**
+> - **并发 / 并行**：并发是一个工人在几件事之间来回切换，看起来像同时做；并行是几个工人真正同时干。
+> - **协作式多任务**：几件事轮流做，每件事做一小段就主动停下来让开，下一件再接着做。没有人硬抢，全靠各自配合让路。在这里，“做一小段”就是被问一次（一次 `poll()`），直到回答“还没好”为止。
+
+下面这张图把这一章做的四样东西放在了一起。一个方框是一样东西：第一行是名字，第二行是它干什么。图里的箭头是在提醒：这几样东西不是各管各的，它们可以一个装进另一个里再用（这就是“层层嵌套”，本章最后会讲到）。
 
 ```mermaid
 graph LR
     subgraph "Future 组合器"
         direction TB
-        TIMER["TimerFuture<br/>单个 Future，延迟后通过 Waker 唤醒"]
-        JOIN["Join&lt;A, B&gt;<br/>等待两者都完成才返回"]
-        SELECT["Select&lt;A, B&gt;<br/>等待第一个完成就返回"]
-        RETRY["RetryFuture<br/>失败后自动重建子 Future"]
+        TIMER["TimerFuture<br/>一个 Future：等够时间就按铃（Waker），叫执行器来问"]
+        JOIN["Join&lt;A, B&gt;<br/>两个都做完了，才把结果一起交出来"]
+        SELECT["Select&lt;A, B&gt;<br/>谁先做完，就交出谁的结果"]
+        RETRY["RetryFuture<br/>失败了就自动再做一个子 Future 重试"]
     end
 
     TIMER --> JOIN
@@ -252,39 +317,49 @@ graph LR
     style RETRY fill:#fadbd8,stroke:#e74c3c,color:#000
 ```
 
-### Select：竞速两个 Future
+### Select：让两个 Future 赛跑，谁先完成用谁
 
-`Select` 在任一 Future 率先完成时返回（另一个被丢弃）：
+`Select` 是第二个组合器。它让两个 Future 竞速：只要有一个先做完，就把那一个的结果交出来，另一个直接丢弃。
+
+> **💡 生活比喻**
+> 你饿了，同时向两家店点了同一款饭：谁家先做好，你就吃谁家的；另一家的单子马上取消，不再等它。
+> 你的“总小票”只认一条规矩：哪张小票先说“好了”，就交出哪张的结果。
+>
+> 对应到程序里：总小票是 `Select`；两张小票是子 Future A 和 B；“谁赢了”用 `Either` 来说明——`Left` 是 A 赢，`Right` 是 B 赢；“取消单子”就是被扔掉（drop）：输的那个 Future，以后再也不会被问。
+
+> **📖 名词解释**
+> - **`Either`**：一个“二选一”的盒子，只有 `Left` 和 `Right` 两种情况。
+> - **`drop`（扔掉）**：值不再被需要时，被清理掉。第 1 章说过：扔掉一个 Future，就等于取消它。
 
 ```rust
 // ===========================================================================
-// 核心概念：Select<A, B> 在两个子 Future 之间竞速，先完成的胜出。
+// 核心概念：Select<A, B> 让两个子 Future 赛跑，先做完的那个赢。
 //
-// 设计理由：
-// 1. 先轮询 A，再轮询 B——先就绪者胜出
-// 2. 返回 Either::Left/Right 让调用者区分胜出方
-// 3. 落败方的 Future 被自动 drop（当 Select 自己被 drop 时）
-// 4. 这里 A 和 B 直接存储为字段而非 MaybeDone，
-//    因为我们只需要知道"谁先完成"，不需要追踪两者的完成状态
+// 为什么这样设计：
+// 1. 先问 A，再问 B——谁先回答“好了”，谁就赢
+// 2. 返回 Either::Left 或 Either::Right，让调用的人分得清是谁赢了
+// 3. 输的那一方的 Future 会被自动扔掉（drop）——在 Select 自己被扔掉的时候
+// 4. 这里的 A 和 B 直接存成字段，没有用 MaybeDone，
+//    因为我们只需要知道“谁先做完”，用不着记两个各自做到了哪一步
 //
-// ⚠️ 公平性问题：我们的实现总是先轮询 A——如果两者同时就绪，A 总是赢。
-// Tokio 的 select! 宏会用随机化轮询顺序来保证公平性。
+// ⚠️ 公平性问题：我们的做法永远是先问 A——要是两个同时好了，永远是 A 赢。
+// Tokio 的 select! 宏会随机决定先问谁，用这种办法保证公平。
 // ===========================================================================
 
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-/// 区分竞速结果：Left 表示 A 先完成，Right 表示 B 先完成
+/// 一个“二选一”的盒子，用来说明赛跑结果：Left 表示 A 先做完，Right 表示 B 先做完
 pub enum Either<A, B> {
-    Left(A),    // → A 胜出
-    Right(B),   // → B 胜出
+    Left(A),    // → A 赢了
+    Right(B),   // → B 赢了
 }
 
-/// 返回先完成的 Future 的结果，丢弃另一个
+/// 把先做完的那个 Future 的结果交出来，另一个不要了
 pub struct Select<A, B> {
-    a: A,   // → Future A（直接存储，不需要 MaybeDone）
-    b: B,   // → Future B（直接存储，不需要 MaybeDone）
+    a: A,   // → 选手 A（直接存着就行，用不着 MaybeDone）
+    b: B,   // → 选手 B（直接存着就行，用不着 MaybeDone）
 }
 
 impl<A, B> Select<A, B>
@@ -305,21 +380,21 @@ where
     type Output = Either<A::Output, B::Output>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        // → 先轮询 A：如果 A 就绪，立即返回，B 被丢弃
+        // → 先问 A：要是 A 说“好了”，马上把它的结果交出去，B 不要了
         if let Poll::Ready(val) = Pin::new(&mut self.a).poll(cx) {
-            //  ^^^^^^^^^^^^^^^^^ Pin::new() 为子 Future 创建 Pin<&mut A>
+            //  ^^^^^^^^^^^^^^^^^ Pin::new() 给子 Future 套上一层 Pin<&mut A> 包装
             return Poll::Ready(Either::Left(val));
-            //     ^^^^^^^^^^ 直接返回——B 不会被进一步轮询，在 Select drop 时自动清理
+            //     ^^^^^^^^^^ 马上返回——B 不会再被问，等 Select 被扔掉（drop）时一起清理掉
         }
 
-        // → A 未就绪，轮询 B：如果 B 就绪，返回
+        // → A 还没好，再问 B：要是 B 说“好了”，就交出 B 的结果
         if let Poll::Ready(val) = Pin::new(&mut self.b).poll(cx) {
             return Poll::Ready(Either::Right(val));
-            //     ^^^^^^^^^^ B 胜出，A 在 Select drop 时被丢弃
+            //     ^^^^^^^^^^ B 赢了，A 在 Select 被扔掉（drop）时跟着被扔掉
         }
 
-        // → 两者都未就绪，注册 Waker 后返回 Pending
-        // cx 中的 Waker 已被子 Future 的 poll 调用注册
+        // → 两个都还没好：留下呼叫铃，回答“还没好”（Pending）
+        // 铃不用自己存——两个子 Future 被问的时候，已经把 cx 里的 Waker 登记好了
         Poll::Pending
     }
 }
@@ -331,31 +406,39 @@ where
 // }
 ```
 
+代码最后是一个很实用的用法：让“网络请求”和“计时器”赛跑。请求先回来，就拿到响应；计时器先到点，就当请求超时。一个 `TimerFuture` 加一个 `Select`，就做出了“超时提醒”。
+
+还有一处要留心：我们的 `Select` 永远先问 A，两个同时好的话，永远是 A 赢。Tokio 的 `select!` 宏会随机决定先问谁，这样才公平。
+
+最后一道练习，把这一章学的东西合起来用：做一个会自动重试的 Future。
+
 <details>
-<summary><strong>练习：构建 RetryFuture</strong>（点击展开）</summary>
+<summary><strong>练习：构建 RetryFuture（失败了就自动重试）</strong>（点击展开）</summary>
 
-**挑战**：构建一个 `RetryFuture<F, Fut>`，它接受一个闭包 `F: Fn() -> Fut`，在内层 Future 返回 `Err` 时最多重试 N 次。首次成功 (`Ok`) 时返回该结果，全部尝试耗尽后返回最后的 `Err`。
+**挑战**：做一个 `RetryFuture<F, Fut>`。它接收一个闭包 `F: Fn() -> Fut`。你可以把这个闭包当成一个“工厂”：每调用一次，就现做一个新的子 Future。规则是：子 Future 交出 `Err`（失败）时，最多重试 N 次。只要有一次成功（`Ok`），就把结果交出去；重试的次数全用光了还是失败，就把最后一个错误（`Err`）交出去。
 
-*提示：你需要"正在尝试"和"已耗尽所有尝试"两种状态。*
+*提示：你需要两种状态：“正在尝试”和“次数已经用完了”。*
+
+先自己动手写一写，再展开看答案。
 
 <details>
 <summary>参考答案</summary>
 
 ```rust
 // ===========================================================================
-// 核心概念：RetryFuture 是"组合器的组合器"——它是 Future 状态机（state machine），内部
-// 又包含动态创建的子 Future。
+// 核心概念：RetryFuture 是“组合器的组合器”——它自己是一本进度记录册（Future 状态机，
+// state machine），里面又装着一个现做现用的子 Future（需要时才做出来，也就是动态创建）。
 //
 // 设计要点：
-// 1. factory: F 是工厂闭包——每次重试都调用它来创建新的子 Future
-// 2. current: Option<Pin<Box<Fut>>> —— 把子 Future 放在堆上，
-//    Pin<Box<T>> 总是 Unpin，避免了对子 Future 的 Unpin 约束
-// 3. remaining: usize —— 剩余重试次数（首次不算重试）
-// 4. last_error: Option<E> —— 缓存最后的错误，避免 move 冲突
+// 1. factory: F 是一个“工厂”闭包——每次重试都调用它，现做一个新的子 Future
+// 2. current: Option<Pin<Box<Fut>>> —— 把子 Future 放到堆上（仓库里），
+//    Pin<Box<T>> 永远带 Unpin 标记，这样就不用要求子 Future 自己带 Unpin 标记
+// 3. remaining: usize —— 还剩几次重试机会（第一次尝试不算重试）
+// 4. last_error: Option<E> —— 把最近一次的错误存起来，免得后面 move 的时候打架
 //
-// ⚠️ 注意：current 使用 Pin<Box<Fut>> 而非直接存储 Fut：
-// - 好处：Pin<Box<T>> 始终是 Unpin，RetryFuture 因而也是 Unpin
-// - 代价：每次重试有一次堆分配（Box::pin）
+// ⚠️ 注意：current 存的是 Pin<Box<Fut>>，而不是直接存 Fut：
+// - 好处：Pin<Box<T>> 永远带 Unpin 标记，所以 RetryFuture 自己也带 Unpin 标记
+// - 代价：每重试一次，就要往堆上放一次东西（堆分配，Box::pin）
 // ===========================================================================
 
 use std::future::Future;
@@ -364,14 +447,14 @@ use std::task::{Context, Poll};
 
 pub struct RetryFuture<F, Fut, T, E>
 where
-    F: Fn() -> Fut,                          // → 工厂闭包：创建新的子 Future
-    Fut: Future<Output = Result<T, E>>,       // → 子 Future：返回 Result
+    F: Fn() -> Fut,                          // → “工厂”闭包：调用它，就做出一个新的子 Future
+    Fut: Future<Output = Result<T, E>>,       // → 子 Future：它的结果是 Result（成功 Ok 或失败 Err）
 {
-    factory: F,                               // → 工厂函数，每次重试时调用
-    current: Option<Pin<Box<Fut>>>,           // → 当前正在执行的子 Future
-    //              ^^^^^^^^^^^^^^^ Pin<Box<Fut>> 始终是 Unpin（堆分配的值永远不移动）
-    remaining: usize,                         // → 剩余的重试次数
-    last_error: Option<E>,                    // → 缓存最后一次的错误（用于最终返回）
+    factory: F,                               // → 工厂，每次重试时都要调用它
+    current: Option<Pin<Box<Fut>>>,           // → 这一刻正在做的那个子 Future
+    //              ^^^^^^^^^^^^^^^ Pin<Box<Fut>> 永远带 Unpin 标记（放在堆上的东西不会搬家）
+    remaining: usize,                         // → 还剩几次重试机会
+    last_error: Option<E>,                    // → 存着最近一次的错误（最后一次失败时，要把它交出去）
 }
 
 impl<F, Fut, T, E> RetryFuture<F, Fut, T, E>
@@ -381,60 +464,60 @@ where
 {
     pub fn new(max_attempts: usize, factory: F) -> Self {
         let current = Some(Box::pin((factory)()));
-        //               ^^^^^^^^ 堆分配 + 固定第一个子 Future
-        //                        (factory)() 调用闭包创建 Future
+        //               ^^^^^^^^ 堆分配（放进仓库）+ 钉住：处理的是第一个子 Future
+        //                        (factory)() 调用闭包，做出一个 Future
         RetryFuture {
             factory,
             current,
-            remaining: max_attempts.saturating_sub(1), // → 首次已创建，剩余 N-1 次
-            //                        ^^^^^^^^^^^^^ 防溢出：0-1 会变成 0 而非 panic
-            last_error: None,    // → 初始：尚无错误
+            remaining: max_attempts.saturating_sub(1), // → 第一次已经做了，所以还剩 N-1 次
+            //                        ^^^^^^^^^^^^^ “饱和减法”：最多减到 0 为止，0 减 1 只得 0，不会 panic
+            last_error: None,    // → 一开始：还没有错误
         }
     }
 }
 
 impl<F, Fut, T, E> Future for RetryFuture<F, Fut, T, E>
 where
-    F: Fn() -> Fut + Unpin,                // → F 需要 Unpin（RetryFuture 自身需要）
-    Fut: Future<Output = Result<T, E>>,     // → 不要求 Fut: Unpin！因为用了 Pin<Box<Fut>>
-    E: Unpin,                               // → E 需要 Unpin（存储在结构体中）
+    F: Fn() -> Fut + Unpin,                // → F 要带 Unpin 标记（因为 RetryFuture 自己要带）
+    Fut: Future<Output = Result<T, E>>,     // → 不要求 Fut 带 Unpin 标记！因为用了 Pin<Box<Fut>>
+    E: Unpin,                               // → E 要带 Unpin 标记（它存在结构体里）
 {
     type Output = Result<T, E>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        // → Pin<Box<Fut>> 始终是 Unpin，加上 F 和 E 也是 Unpin，
-        // 整个 RetryFuture 是 Unpin，可以安全使用 get_mut()
+        // → Pin<Box<Fut>> 永远带 Unpin 标记，再加上 F 和 E 也带，
+        // 整个 RetryFuture 就带 Unpin 标记，可以放心地用 get_mut()
         loop {
             if let Some(ref mut fut) = self.current {
-                //  ^^^^^^^^^^^^^^^^^ 如果有正在执行的子 Future
-                //  ref mut fut: &mut Pin<Box<Fut>>，对堆上 Future 的可变引用
+                //  ^^^^^^^^^^^^^^^^^ 如果此刻有一个正在做的子 Future
+                //  ref mut fut: &mut Pin<Box<Fut>>，借来堆上那个子 Future，而且可以改它
                 match fut.as_mut().poll(cx) {
-                    //    ^^^^^^^ as_mut() 将 Pin<Box<Fut>> 转为 Pin<&mut Fut>
+                    //    ^^^^^^^ as_mut() 把 Pin<Box<Fut>> 变成 Pin<&mut Fut>
                     Poll::Ready(Ok(val)) => return Poll::Ready(Ok(val)),
-                    //   → 成功！直接返回 Ok 结果，不再重试
+                    //   → 成功！直接把 Ok 结果交出去，不再重试
 
                     Poll::Ready(Err(e)) => {
-                        // → 失败：保存错误并检查是否还有重试次数
+                        // → 失败了：先把错误存起来，再看还有没有重试机会
                         self.last_error = Some(e);
                         if self.remaining > 0 {
-                            self.remaining -= 1;       // → 扣减一次
+                            self.remaining -= 1;       // → 机会用掉一次
                             self.current = Some(Box::pin((self.factory)()));
-                            //               ^^^^^^^^^ 调用工厂创建新的子 Future
-                            //                         并立即堆分配 + 固定
-                            // → 继续循环，立即轮询新创建的 Future
-                            // （同一 poll() 调用中尽可能推进，减少往返）
+                            //               ^^^^^^^^^ 调用工厂，做出新的子 Future，
+                            //                         并且马上堆分配（放进仓库）+ 钉住
+                            // → 接着循环，立刻去问这个新做的 Future
+                            // （同一次 poll() 里能走多远走多远，省得来回折腾）
                         } else {
-                            // → 全部耗尽：返回最后的错误
+                            // → 机会全用完了：把最后一次的错误交出去
                             return Poll::Ready(Err(self.last_error.take().unwrap()));
-                            //                        ^^^^^^^^^^ take() 取出并置 None
-                            //                        因为我们要把所有权转移给 Poll::Ready
+                            //                        ^^^^^^^^^^ take() 取出错误，并把这一格清空（变回 None）
+                            //                        因为我们要把它交给 Poll::Ready（所有权要转出去）
                         }
                     }
                     Poll::Pending => return Poll::Pending,
-                    // → 子 Future 未就绪：向上传递 Pending，等待 Waker 唤醒
+                    // → 子 Future 还没好：照原样回答“还没好”，等着有人按铃（Waker 唤醒）
                 }
             } else {
-                // → current 为 None 但还在 poll：异常状态
+                // → current 是空的（None），却还在被问：不正常的状态
                 return Poll::Ready(Err(self.last_error.take().unwrap()));
             }
         }
@@ -443,23 +526,39 @@ where
 
 // 用法：
 // let result = RetryFuture::new(3, || async {
-//     //                           ^^ 工厂闭包：每次重试都调用
+//     //                           ^^ “工厂”闭包：每次重试都要调用它
 //     http_get("https://flaky-server.com/api").await
 // }).await;
-// → 最多尝试 3 次（首次 + 2 次重试）
+// → 最多尝试 3 次（第 1 次 + 再重试 2 次）
 ```
 
-**关键要点**：重试 Future 本身就是一个状态机：它保存当前的尝试，在失败时创建新的内层 Future。将内层 Future 包装在 `Pin<Box<Fut>>` 中消除了对 `Fut: Unpin` 的约束——因为 `Pin<Box<T>>` 始终是 `Unpin`，所以结构体在支持任意 Future 类型的同时仍然易于使用。这就是组合器的组合方式——Future 一路嵌套到底。
+**关键要点**：重试用的 Future 本身就是一个状态机（进度记录册）：它记着“现在这一次尝试”，失败了就现做一个新的子 Future。把子 Future 包在 `Pin<Box<Fut>>` 里，就不用再要求子 Future 带 `Unpin` 标记了（不用 `Fut: Unpin`）——因为 `Pin<Box<T>>` 永远带 `Unpin` 标记。所以这个结构体既能装任何一种 Future，用起来又不麻烦。这就是组合器的组合方式：Future 一层套一层，一直套到底。
+
+> **📖 名词解释**
+> - **闭包（closure）**：一个可以存起来、以后再调用的小函数，还能记住它外面用到的变量。
+> - **`Result`**：一次操作的成功或失败：成功叫 `Ok`，失败叫 `Err`。
+> - **`usize`**：一种用来数个数的整数类型，不会是负数。
+> - **堆分配（heap allocation）**：往堆里放东西。堆是仓库，空间大，但要登记，找起来慢一点。
+> - **`saturating_sub`**：“最多减到 0”的减法：0 减 1 只得 0，不会出错。
+> - **`take()`**：把 `Option` 盒子里的东西拿出来，同时把盒子清空（变回 `None`）。
+> - **`unwrap()`**：打开盒子，拿出里面的东西；盒子要是空的，程序就报错停下。
+
+> **💡 生活比喻**
+> 打电话没人接。你不会对着同一通已经挂断的电话一直喊，而是挂了重拨。一个子 Future 也是这样：做完一次（不管成功还是失败）就结束了，不能倒回去再做一遍。所以每重试一次，都要让“工厂”现做一个新的。
+>
+> 对应到程序里：重拨是调用“工厂”闭包；“还能拨几次”是 `remaining`；“上一次为什么失败”的小纸条是 `last_error`。
+>
+> 子 Future 为什么要先用 `Box::pin()` 装进一个带提手的收纳盒，再存进结构体？这个盒子放在仓库（堆）里：你手里拿的是提手，递给谁、挪到哪里都行；盒子里的东西一直待在仓库的原位，不会动。既然里面的东西反正不会动，这个盒子就带着“可以随便挪”的标记（`Unpin`）。代价是：每重试一次，都要往仓库里新放一个盒子，也就是多一次堆分配。
 
 </details>
 </details>
 
 > **关键要点 -- 手工构建 Future**
-> - Future 需要三要素：状态存储、`poll()` 实现、Waker 注册
-> - `Join` 同时轮询两个子 Future；`Select` 返回率先完成的那一个
-> - 组合器本身就是包装其他 Future 的 Future——层层嵌套，直至底层
-> - 手工构建 Future 能带来深层理解，但生产环境中应使用 `tokio::join!` / `select!` 等经过验证的宏
+> - 做一个 Future 要有三样东西：存状态的地方、`poll()` 的写法、留下 Waker（登记呼叫铃）
+> - `Join` 同时轮询两个子 Future，两个都做完才结束；`Select` 只交出率先完成的那一个的结果
+> - 组合器本身就是“装着别的 Future 的 Future”——一层套一层，一直套到最底下
+> - 手工构建 Future 能让你懂得更深，但正式项目里应该用 `tokio::join!` / `select!` 这些经过验证的宏
 
-> **另请参阅：** [第 2 章 -- Future trait](ch02-the-future-trait.md) 了解 trait 定义，[第 8 章 -- Tokio 深入探讨](ch08-tokio-deep-dive.md) 了解生产级替代方案
+> **另请参阅：** [第 2 章 -- Future trait](ch02-the-future-trait.md) 了解 trait（能力清单）的定义，[第 8 章 -- Tokio 深入探讨](ch08-tokio-deep-dive.md) 了解正式项目里可以用的替代方案
 
 ***

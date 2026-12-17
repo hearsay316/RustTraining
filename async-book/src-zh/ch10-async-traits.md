@@ -1,23 +1,23 @@
 # 10. 异步（async）Trait
 
 > **你将学到什么：**
-> - 为什么 trait 中的异步方法历经多年才稳定
-> - RPITIT：原生异步 trait 方法（Rust 1.75+）
-> - dyn 调度挑战和通过 `trait_variant` 处理 `Send` 约束
-> - 异步闭包（Rust 1.85+）：`async Fn()` 与 `async FnOnce()`
+> - 为什么在 trait 里写异步方法，等了这么多年才能正式使用
+> - RPITIT：Rust 自带的写法，直接在 trait 里写异步方法（Rust 1.75 起）
+> - 用 `dyn`（动态分发）时会卡在哪里，以及怎样用 `trait_variant` 处理 `Send` 约束
+> - 异步闭包（Rust 1.85 起）：`async Fn()` 和 `async FnOnce()`
 
 ```mermaid
 graph TD
-    subgraph "异步 Trait 方案"
+    subgraph "异步 trait 的四种做法"
         direction TB
-        RPITIT["RPITIT（Rust 1.75+）<br/>trait 中的 async fn<br/>仅静态分发"]
-        VARIANT["trait_variant<br/>自动生成 Send 变体<br/>仅静态分发"]
-        BOXED["Box&lt;dyn Future&gt;<br/>手动装箱<br/>兼容性最广"]
-        CLOSURE["Async Closures（1.85+）<br/>async Fn() / async FnOnce()<br/>回调和中间件"]
+        RPITIT["RPITIT（Rust 1.75 起）<br/>直接在 trait 里写 async fn<br/>只能静态分发"]
+        VARIANT["trait_variant<br/>自动生成要求 Send 的版本<br/>只能静态分发"]
+        BOXED["Box&lt;dyn Future&gt;<br/>手动装进盒子<br/>适用范围最广"]
+        CLOSURE["异步闭包（Rust 1.85 起）<br/>async Fn() / async FnOnce()<br/>用在回调和中间件里"]
     end
 
-    RPITIT -->|"需要 Send？"| VARIANT
-    RPITIT -->|"需要 dyn？"| BOXED
+    RPITIT -->|"需要 Send 吗？"| VARIANT
+    RPITIT -->|"需要 dyn 吗？"| BOXED
     CLOSURE -->|"替代方案"| BOXED
 
     style RPITIT fill:#d4efdf,stroke:#27ae60,color:#000
@@ -26,47 +26,78 @@ graph TD
     style CLOSURE fill:#e8daef,stroke:#8e44ad,color:#000
 ```
 
-## 历史：为什么花了这么长时间
+这一章讲的是：怎样在 trait（能力清单）里写“要等一会儿才出结果”的方法，也就是异步方法。上面这张图是全章的地图：四个方框是四种做法，箭头告诉你什么情况下该换到哪一种。图里的词现在看不懂没关系，先混个眼熟：
 
-多年以来，trait 中的异步方法是 Rust 社区呼声最高的功能之一。问题在于：
+> **📖 名词解释**（看不懂没关系，后面还会细讲）
+> - **trait（能力清单）**：规定“会做哪些事”的一张清单。一个类型照着清单把事都做了，就叫“实现了这个 trait”。照着做的那个类型，本章叫它**实现者**。
+> - **异步方法**：用 `async fn` 写的方法。调用它不会马上给结果，而是先给你一张 Future（取餐小票）。
+> - **编译器**：把你写的代码翻译成电脑能执行的指令的程序。翻译的时候，它会顺便检查代码有没有犯规。
+> - **静态分发**：程序还没跑，编译器就知道对面具体是哪个类型。
+> - **动态分发（`dyn`）**：程序跑起来，才决定对面是哪个类型。
+> - **`Send`**：一个标签，意思是“这个东西可以放心交给别的线程（工人）去用”。
+> - **回调**：先把一个小函数交给别人，等事情发生了，再由别人来调用它。
+> - **中间件**：夹在“收到请求”和“处理请求”中间的一层，每个请求都要先经过它，比如记日志、查权限。
+
+顺着箭头读一遍：先从 RPITIT 出发（写新代码时优先用它）。如果你的任务要交给别的线程去跑（需要 `Send`），就走到 `trait_variant`；如果你想用 `dyn`，就走到手动装盒子的做法。
+
+> **💡 生活比喻**
+> 假设你要点外卖，有两种办法。
+>
+> - **直接用某家店自己的点单小程序。** 这个小程序是专门为这家店做的，菜单长什么样、订单怎么送进后厨，全是为它量身定的。你一点“下单”，单子直接进这家店的后厨。这就像**静态分发**：程序还没跑，编译器就知道对面是哪个类型，干脆给它专门做一份代码。
+> - **用一个“聚合点餐平台”，一个 App 点遍所有的店。** 平台自己不认识每家店的后厨，它只提一个要求：每家店都得按**同一套格式**接入，下单的界面、回执的格子，全都一样大。平台靠一本“商家通讯录”找到店家。这本通讯录就是 **vtable**。这就像**动态分发**：一份代码就能对付很多家店，但每家店交回来的东西必须是同一个规格。
+>
+> 对应到程序里：一家店 = 一个实现了 trait 的类型（实现者）；店自己的小程序 = 编译器为它专门抄的那份代码；聚合平台 = `dyn`；商家通讯录 = vtable；店交回来的回执 = 方法返回的值。
+
+这一章一开始的麻烦，就出在“回执”上：`async fn` 交回来的 Future，每家“店”的都不一样大，而聚合平台的回执格只有一种尺寸。
+
+## 历史：为什么要等这么多年
+
+多年来，Rust 社区一直在大声呼吁：让 trait 里也能写异步方法。它是呼声最高的功能之一，可这件事等了很久才做到。难点在哪？先看代码：
 
 ```rust
 // ============================================================
-// 核心概念：trait 中 async fn 的根本挑战
+// 重点：在 trait 里写 async fn，难点到底在哪
 // ============================================================
-// async fn 本质上返回 impl Future<Output = T>，
-// 即编译器生成一个匿名的具体 Future 类型（每个函数体一个）。
-// 但在 trait 中，impl Trait 在返回位置意味着每个实现者
-// 返回不同的具体类型——编译器需要知道返回类型的内存大小，
-// 而 trait 方法的动态分发（vtable）无法处理大小不定的返回类型。
-// Rust 1.75（2023年12月）通过 RPITIT 在静态分发层面解决了此问题。
+// async fn 其实就是返回一个 impl Future<Output = T>。
+// 也就是说，编译器悄悄造出一个“没有名字”的 Future 类型，
+// 每个函数体各有一个，大小也各不相同。
+// 放进 trait 里，麻烦就来了：写在返回值位置的 impl Trait，
+// 意味着每个实现者返回的具体类型都不一样。
+// 编译器要给返回值留位置，得先知道它占多大；
+// 可 trait 方法的动态分发靠 vtable（一张格式固定的“通讯录”），
+// 它应付不了大小不固定的返回类型。
+// Rust 1.75（2023 年 12 月）靠 RPITIT，在静态分发这一边解决了这个问题。
 // ============================================================
 
-// Rust 1.75 之前不可用，1.75 之后稳定：
+// Rust 1.75 之前这样写不可用，从 1.75 起稳定：
 trait DataStore {
     async fn get(&self, key: &str) -> Option<String>;
-    // 脱糖为：
+    // 把这句简写还原成本来的完整写法（专业叫法：脱糖）：
     // fn get(&self, key: &str) -> impl Future<Output = Option<String>> + '_;
     //                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    //                                      每个实现者的匿名类型不同
+    //                                      每个实现者造出来的类型都不一样
 }
 ```
 
-根本挑战：当 trait 方法返回 `impl Future` 时，每个实现者返回一个*不同的具体类型*。编译器必须知道返回类型的大小才能进行内存布局，但 trait 方法的动态分发（dyn）依赖于 vtable 中的固定函数签名。
+用大白话再说一遍。你写下 `async fn get`，编译器就在背后悄悄造出一个 Future 的类型。这个类型没有名字，而且**每个实现者造出来的都不一样**：方法体不同，造出来的类型就不同，占多大也就事先定不下来。编译器要给返回值留位置，就必须先知道它有多大。
 
-### RPITIT：trait 中返回位置的 impl Trait
+回到点餐的比喻。“店自己的小程序”（静态分发）是为这家店量身定的，回执多大它早就知道，没问题。可“聚合平台”（`dyn`）的那本通讯录里，每家店只能登记**一个固定格式的签名**。用 `dyn` 调用的那一刻，程序事先并不知道会是哪家店，而它们的回执有多大，又事先说不准。所以，只要 trait 的方法返回 `impl Future`，这个 trait 就没法用 `dyn` 来调用。
 
-从 Rust 1.85 开始，trait 中的 async fn 仅在静态分发下可用：
+### RPITIT：在 trait 里直接写 async fn
+
+从 Rust 1.75 开始，trait 里的 async fn 只有在静态分发时才能用：
 
 ```rust
 // ============================================================
-// 核心概念：RPITIT（Return Position Impl Trait In Trait）
+// 重点：RPITIT（全称 Return Position Impl Trait In Trait，
+//       意思是“在 trait 方法的返回值位置写 impl Trait”）
 // ============================================================
-// 关键 API：trait 中直接写 async fn，编译器自动脱糖。
-// 设计理由：静态分发时编译器在编译期就知道了具体类型，
-// 因此可以确定 Future 的大小，生成零开销的调用代码。
-// 限制：不能通过 dyn trait object 调用 async fn，
-// 因为编译器无法在 vtable 中描述大小不定的返回类型。
+// 怎么用：直接在 trait 里写 async fn，编译器自动帮你脱糖（还原成完整写法）。
+// 为什么行得通：静态分发时，编译器在编译期（程序还没跑的时候）
+// 就知道具体是哪个类型，所以 Future 有多大它能算出来，
+// 生成的调用代码一点多余的开销都没有。
+// 限制：不能通过 dyn trait object（动态分发的 trait 对象）调用 async fn，
+// 因为大小不固定的返回类型，没法登记进 vtable 那张格式固定的“通讯录”。
 // ============================================================
 
 trait DataStore {
@@ -79,103 +110,132 @@ struct InMemoryStore {
 
 impl DataStore for InMemoryStore {
     async fn get(&self, key: &str) -> Option<String> {
-        self.data.get(key).cloned() // → 直接操作 HashMap
+        self.data.get(key).cloned() // → 直接在 HashMap 里查
     }
 }
 
-// ✅ 使用泛型（静态分发）：
+// ✅ 用泛型来调用（静态分发）：
 async fn lookup<S: DataStore>(store: &S, key: &str) {
-    // → 编译器在此处生成针对 S 的专用代码（单态化）
+    // → 编译器在这里为 S 抄一份专用代码（单态化）
     if let Some(val) = store.get(key).await {
         println!("{key} = {val}");
     }
 }
 ```
 
-### dyn 调度与 Send 约束
+对照比喻：`lookup` 用的是泛型，也就是带“空格”的代码模板，`S` 就是那个空格。你把 `InMemoryStore` 填进去，编译器就照着模板给它抄一份专用代码，这叫**单态化**。抄的时候它已经知道“这家店是谁”，Future 有多大算得出来，调用直接到位，不多花一点性能。这就是**零成本抽象**：写起来更方便，编译出来的代码却和亲手写的高效代码一样快。
 
-限制：你不能直接使用 `dyn DataStore`，因为编译器不知道返回的 future 的大小：
+### 用 dyn 会卡在哪，Send 约束又是什么
+
+**用 dyn 的限制**：你不能直接用 `dyn DataStore`，因为编译器不知道返回的 Future 有多大：
 
 ```rust
 // ============================================================
-// 核心概念：dyn 安全性与异步 trait
+// 重点：为什么带 async fn 的 trait 用不了 dyn
 // ============================================================
-// async fn 方法使 trait 自动变为"非 dyn 安全"，
-// 因为返回的 impl Future 类型的大小在运行时不可知。
-// 解决方案：手动返回 Box<dyn Future>，即在堆上分配，
-// 通过虚表调用（两次间接：一次 trait vtable，一次 Future poll）。
-// 设计理由：这是类型系统对"不确定大小"的必然要求。
+// trait 里只要有 async fn 方法，这个 trait 就自动变成“不能用 dyn”的。
+// 原因：它返回的 impl Future 类型到底占多大，用 dyn 调用时事先定不下来。
+// 办法：自己动手，改成返回 Box<dyn Future>——把 Future 放到堆上，
+// 手里只留一个大小固定的盒子。
+// 代价：调用要绕两道弯（一次查 trait 的 vtable，一次 poll 里面的 Future）。
+// 为什么只能这样：这是类型系统对“大小不确定”的东西提出的必然要求。
 // ============================================================
 
-// ❌ 不工作：
+// ❌ 这样不行：
 // async fn lookup_dyn(store: &dyn DataStore, key: &str) { ... }
 // 错误：trait `DataStore` 不是 dyn-compatible，
 //       因为方法 `get` 是 async 的
 
-// ✅ 解决方案：返回 boxed future
+// ✅ 解决办法：返回 boxed future（装进盒子的 Future）
 trait DynDataStore {
     fn get(&self, key: &str) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>>;
     //                         ^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^
-    //                         Pin 固定     堆分配的 trait object Future           生命周期
+    //                         Pin 钉住     堆里存的 trait object Future           生命周期
 }
 ```
 
-**Send 问题**：在多线程运行时中，spawn 的任务必须满足 `Send`。但异步 trait 方法不会自动添加 `Send` 约束：
+办法是把 Future 装进一个盒子。`Box` 是一种智能指针，也就是带额外管理功能的收纳盒。东西放进 `Box`，其实是搬进了堆（仓库），你手里只留一个盒子。盒子永远一样大，里面装的是什么、有多大，都不影响盒子本身的大小。盒子的标签上只写一句“它是一张 Future 小票”，不写具体是哪一种，这就是 `dyn Future`。这样一来，聚合平台那种“统一尺寸的回执格”就塞得下了。
+
+> **📖 名词解释**
+> - **`Box`**：一种智能指针，也就是带额外管理功能的收纳盒。东西放进去，其实就搬进了堆（仓库），用完它会自动清理。
+> - **堆（heap）**：程序里的“仓库”，空间大，但要登记，找起来比手边的文具盒（栈）慢一点。
+> - **trait 对象（trait object）、`dyn Future`**：不写明具体是哪一种类型，只说“它实现了这个 trait”“它是一张取餐小票”。这样大小就固定了。
+> - **`Pin`**：把东西钉在原地，不许它搬家。Future 被问到一半时，进度记录册里可能记着“自己的某个零件放在哪”，一旦搬家，这些记录就全错了，所以要先钉住。
+> - **`'_`**：生命周期标记。这里表示返回的 Future 借着 `self`（调用方法的那个对象）的东西，能借多久，和借来的 `self` 一样长。
+> - **dyn-compatible（对象安全）**：一个 trait 能不能用 `dyn` 调用，就看它是不是 dyn-compatible。方法返回 `impl Future` 的 trait，就不是。
+
+**Send 问题**：在多线程运行时里，用 spawn 交出去的任务必须满足 `Send`。可 trait 里的异步方法，不会自动加上 `Send` 约束：
 
 ```rust
 // ============================================================
-// 核心概念：Send 约束与异步 trait
+// 重点：Send 约束和异步 trait
 // ============================================================
-// trait 中的 async fn 返回的 Future 是否 Send 取决于方法体中
-// 是否跨越 .await 使用了 !Send 类型（如 Rc、Cell 等）。
-// 编译器不会自动为 trait 方法添加 Send 约束——
-// 这意味着实现者可能无意中产生 !Send Future，
-// 导致调用者无法在多线程运行时中 spawn 该 Future。
-// 设计理由：自动添加 Send 约束会限制 trait 的通用性，
-// 让只需要单线程运行的实现者被迫满足不必要的限制。
+// trait 里的 async fn 返回的 Future 是不是 Send，
+// 全看方法体里有没有“跨过 .await 还在用”的 !Send 类型（比如 Rc、Cell）。
+// 编译器不会自动给 trait 方法加上 Send 约束——
+// 所以实现的人可能一不小心就造出了 !Send 的 Future，
+// 结果调用的人没法把这个 Future 交给多线程运行时去 spawn。
+// 为什么不自动加：自动加上 Send 约束，这个 trait 就不通用了，
+// 只想在单线程里跑的实现者，也被迫满足一个用不上的要求。
 // ============================================================
 
 trait Worker {
-    async fn run(self); // Future 可能是 Send 也可能不是
+    async fn run(self); // 这个 Future 可能是 Send，也可能不是
 }
 
 struct MyWorker;
 
 impl Worker for MyWorker {
     async fn run(self) {
-        // 使用了 Rc —— !Send 类型
+        // 用了 Rc —— 它是 !Send 类型
         let rc = std::rc::Rc::new(42);
-        some_work().await;          // ⚠️ Rc 跨越 .await 点
+        some_work().await;          // ⚠️ Rc 跨过了 .await 点
         println!("{rc}");
-        // → 此方法生成的 Future 是 !Send 的
+        // → 所以这个方法生成的 Future 是 !Send 的
     }
 }
 
 // ❌ 编译失败——Worker::run() 返回的 Future 不满足 Send：
 // tokio::spawn(worker.run());
 //
-// 注意：run(self) 消耗 self，所以不涉及借用问题。
-// 这里失败纯粹因为 Rc 导致 Future 不满足 Send。
-// 即使没有 Rc，`async fn run(&self)` 也无法 spawn——
-// 因为借用 &self 不满足 'static。
+// 注意：run(self) 把 self 整个拿走用掉了（消耗），所以不涉及借用问题。
+// 这里失败，纯粹是因为 Rc 让 Future 不满足 Send。
+// 就算没有 Rc，`async fn run(&self)` 也没法 spawn——
+// 因为借来的 &self 不满足 'static。
 ```
 
-### trait_variant crate
+> **💡 生活比喻**
+> 把线程想成一个工人，多线程运行时就是有好几个工人的服务台。你把一项任务交给服务台（这个动作叫 spawn），服务台可能随手把它转给任何一个工人去做。所以这项任务随身带的每一样东西，都必须贴着“可以换人拿”的标签，这个标签就是 `Send`。
+> `Rc` 是“几个人共用一件东西，上面记着现在有几人在用”的收纳盒。可是它的人数只能在**同一个工人的桌上**数：东西一旦被转给别的工人，这个数就可能数乱。所以 `Rc` 没有 `Send` 标签，这种类型叫 `!Send`（感叹号读作“不是”）。
 
-`trait_variant` crate（来自 Rust 异步工作组）自动生成 `Send` 变体：
+坑在哪：写 trait 的人什么都没写；实现的人一不小心用了 `Rc`；而调用的人要到 spawn 的那一刻，才发现编译不过。Rust 不肯自动加上 `Send`，是因为加了以后 trait 就不通用：只想在单线程里跑的实现者，也被迫满足一个用不上的要求。
+
+> **📖 名词解释**
+> - **spawn**：把一个任务交给运行时，让它到后台去跑。
+> - **跨越 `.await`**：一个变量在 `.await` 之前就有，`.await` 之后还在用。任务停下来等的时候，这个变量会跟着 Future 一起被存起来。
+> - **`!Send`**：没有 `Send` 标签的类型，不能交给别的线程。
+> - **`'static`**：生命周期标记，意思是“在程序运行的整个期间都在”。spawn 出去的任务不能带着向别人借来的东西，因为借出的人可能早就走了。所以 spawn 除了要 `Send`，还要 `'static`。
+
+### trait_variant：自动生成 Send 版本
+
+`trait_variant` 是一个 crate（包），来自 Rust 异步工作组。它能自动生成一个 `Send` 变体，也就是同一张能力清单的另一个版本，多了一条要求：所有方法返回的 Future 都必须能换线程：
+
+> **💡 生活比喻**
+> 宏（macro）是“会写代码的代码”，像一枚印章：编译之前，它替你盖出一模一样的一段代码。`#[trait_variant::make(SendDataStore: Send)]` 就是一枚印章，盖在你的 trait 上。盖下去，你就有**两份**能力清单：原来那份 `DataStore`，和印章新盖出来的 `SendDataStore`。两份清单上的方法一模一样，只有一点不同：新那份要求所有方法交回的 Future 都贴着 `Send` 标签。
 
 ```rust
 // ============================================================
-// 核心概念：trait_variant::make 自动生成 Send 约束版本
+// 重点：trait_variant::make 自动生成“要求 Send”的版本
 // ============================================================
-// 关键 API：#[trait_variant::make(SendVariant: Send)]
-//   → 原始 trait（不强制 Send）+ 派生 trait（所有方法返回 Send Future）
-// 工作原理：属性宏分析 trait 定义，生成第二个 trait，
-//   其方法签名中所有 impl Future 都追加 Send 约束。
-//   实现者只需实现原始 trait；如果其 Future 天然满足 Send，
-//   编译器自动为其实现 Send 变体（零额外代码）。
-// ⚠️ 注意：trait_variant 不启用 dyn 调度——
-//   生成的 trait 仍使用 impl Future，所以 dyn SendStore 不工作。
+// 关键写法：#[trait_variant::make(SendVariant: Send)]
+//   → 你会得到两份能力清单：原来那份（不强制 Send），
+//     和派生出来的一份（所有方法返回的 Future 都必须是 Send 的）
+// 原理：属性宏先读一遍你的 trait，再照着盖出第二个 trait，
+//   给方法签名里所有的 impl Future 都补上 Send 约束。
+//   实现的人只要实现原来那份；如果它的 Future 本来就是 Send 的，
+//   编译器会自动把派生那份也实现好（你一行代码都不用多写）。
+// ⚠️ 注意：trait_variant 管不了 dyn 调度——
+//   生成的那份清单用的还是 impl Future，所以 dyn SendDataStore 用不了。
 // ============================================================
 
 // Cargo.toml: trait-variant = "0.1"
@@ -187,91 +247,104 @@ trait DataStore {
 }
 
 // 现在你有两个 trait：
-// - DataStore：未来不约束 Send（单线程场景）
-// - SendDataStore：所有 Future 都约束 Send（多线程场景）
+// - DataStore：返回的 Future 不要求是 Send（适合单线程场景）
+// - SendDataStore：所有 Future 都要求是 Send（适合多线程场景）
 // 两者方法相同。实现者只需实现 DataStore；
 // 如果你的 Future 是 Send 的，编译器自动为你生成 SendDataStore 的实现。
 
-// 当需要 spawn 任务时，使用 SendDataStore：
+// 需要 spawn 任务的时候，就用 SendDataStore：
 async fn spawn_lookup<S: SendDataStore + 'static>(store: Arc<S>) {
     tokio::spawn(async move {
         store.get("key").await;
-        // → 编译器确认此 Future 满足 Send + 'static
+        // → 编译器确认这个 Future 满足 Send + 'static
     });
 }
 
 // ⚠️ 注意：trait_variant 不启用 dyn 调度。
 // 生成的 trait 仍然使用 `impl Future`，所以 `dyn SendDataStore`
 // 不是对象安全的。需要 dyn 调度时，
-// 仍需手动返回 Box::pin（参见上面的做法），或使用 `async-trait` crate。
+// 仍然要手动返回 Box::pin（参见上面的做法），或者使用 `async-trait` crate。
 ```
 
-### 快速参考：异步 Trait
+### 快速参考：四种做法对比
+
+把这一章的做法放进一张表里。先认识表头：
+
+> **📖 名词解释**
+> - **静态分发 / 动态分发**：这两列打 ✅，表示这种做法能在对应的分发方式下使用。
+> - **隐式 / 显式**：“隐式”是没明说，全看方法体里怎么写（用了 `Rc` 之类，Future 就不是 `Send`）；“显式”是白纸黑字写在签名里，由编译器把关。
+> - **语法开销**：为了用它，你要多写多少额外的代码和标注。
+> - **过程宏**：一种更复杂的宏。它先读一遍你写的代码，再生成新的代码。
 
 | 方法 | 静态分发 | 动态分发 | Send | 语法开销 |
-|----------|:---:|:---:|:---:|---|
-| trait 中原生 `async fn` (RPITIT) | ✅ | ❌ | 隐式 | 无 |
+|----------|:---:|:---:|:---:|:---:|
+| trait 里直接写 `async fn`（RPITIT） | ✅ | ❌ | 隐式 | 无 |
 | `trait_variant` | ✅ | ❌ | 显式 | `#[trait_variant::make]` |
 | 手动 `Box::pin` | ✅ | ✅ | 显式 | 高 |
-| `async-trait` crate | ✅ | ✅ | `#[async_trait]` | 中（过程宏） |
+| `async-trait` crate | ✅ | ✅ | `#[async_trait]` 宏负责 | 中（过程宏） |
 
-> **建议**：对于新代码（Rust 1.75+），优先使用原生异步 trait。
-> 当需要 `Send` 约束以 spawn 任务时，添加 `trait_variant`。
-> 对于 `dyn` 分发，使用手动 `Box::pin` 或 `async-trait` crate。
-> 原生静态分发的方式是零成本抽象的。
+> **建议**：写新代码（Rust 1.75 起）时，优先用原生的异步 trait，也就是 Rust 自带的写法。
+> 需要把任务 spawn 出去、要 `Send` 约束时，加上 `trait_variant`。
+> 需要 `dyn` 分发时，用手动的 `Box::pin`，或者 `async-trait` crate。
+> 原生的静态分发写法，是一种零成本抽象。
 
-### 异步闭包 (Rust 1.85+)
+### 异步闭包（Rust 1.85 起）
 
-从 Rust 1.85 开始，`async closures` 稳定可用——能够捕获环境并返回 future 的闭包：
+从 Rust 1.85 开始，`async closures`（异步闭包）正式稳定。它是一种闭包：能“捕获环境”（记住外面用到的变量），调用之后返回一个 Future：
 
 ```rust
 // ============================================================
-// 核心概念：异步闭包替换 Fn() -> impl Future 模式
+// 重点：异步闭包取代了“Fn() -> impl Future”这种老写法
 // ============================================================
-// 以前：闭包返回 async {} 块（两层嵌套：闭包 → Future）
-// 现在：async || { ... } 直接创建一个异步闭包
-// 异步闭包实现新的 AsyncFn/AsyncFnMut/AsyncFnOnce trait，
-// 分别对应同步闭包的 Fn/FnMut/FnOnce。
-// 设计理由：消除双重嵌套的"返回 future 的闭包"模板代码，
-// 让异步回调的签名更简洁自然。
+// 以前：闭包里面再返回一个 async {} 块（套了两层：闭包 → Future）
+// 现在：async || { ... } 直接写出一个异步闭包
+// 异步闭包会实现新的 AsyncFn/AsyncFnMut/AsyncFnOnce 这三个 trait，
+// 分别和普通闭包的 Fn/FnMut/FnOnce 对应。
+// 为什么要加它：省掉“返回 future 的闭包”那种套两层的模板代码，
+// 让异步回调的签名更简洁、更自然。
 // ============================================================
 
-// 1.85 之前：别扭的解决方案
+// 1.85 之前：别扭的写法
 let urls = vec!["https://a.com", "https://b.com"];
 let fetchers: Vec<_> = urls.iter().map(|url| {
     let url = url.to_string();
-    // 返回一个"非 async 闭包"，其内部返回 async 块
-    // 两层嵌套：|| → async {}
+    // 返回一个普通闭包，它里面再返回一个 async 块
+    // 套了两层：|| → async {}
     move || async move { reqwest::get(&url).await }
 }).collect();
 
-// 1.85 之后：async 闭包直接工作
+// 1.85 之后：异步闭包直接能用
 let fetchers: Vec<_> = urls.iter().map(|url| {
     async move || { reqwest::get(url).await }
-    // ↑ 这是一个 async 闭包 —— 捕获 url，调用时返回 Future
+    // ↑ 这是一个 async 闭包 —— 记住了 url，调用它时返回一个 Future
 }).collect();
 ```
 
-异步闭包实现了新的 `AsyncFn`、`AsyncFnMut` 和 `AsyncFnOnce` trait，它们与同步的 `Fn`、`FnMut`、`FnOnce` 对应：
+> **📖 名词解释**
+> - **捕获**：闭包把外面用到的变量记住，留着自己以后用。
+> - **`move`**：写在闭包前面，意思是把用到的变量直接拿过来（所有权归它），而不是借。
+> - **`reqwest`**：一个常用的 Rust 网络库。`reqwest::get` 的意思是“向这个网址发一个请求，等对方回应”。
+
+异步闭包会实现新的 `AsyncFn`、`AsyncFnMut` 和 `AsyncFnOnce` trait。它们和普通闭包的 `Fn`、`FnMut`、`FnOnce` 一一对应：
 
 ```rust
 // ============================================================
-// 核心概念：AsyncFn trait 族
+// 重点：AsyncFn 这“一家子” trait
 // ============================================================
-// AsyncFn() → 可以多次调用，不修改环境（只读借用）
-// AsyncFnMut() → 可以多次调用，可能修改环境（可变借用）
-// AsyncFnOnce() → 只能调用一次（消耗环境）
-// 对比旧写法 Fn() -> impl Future<Output = T>：
-//   AsyncFn() -> T 更简洁，语义更清晰
+// AsyncFn()     → 可以调用很多次，不改它记住的变量（只读借用）
+// AsyncFnMut()  → 可以调用很多次，可能会改它记住的变量（可写借用）
+// AsyncFnOnce() → 只能调用一次（调用时把它记住的东西用光）
+// 和老写法 Fn() -> impl Future<Output = T> 比：
+//   AsyncFn() -> T 写起来更短，意思也更清楚
 // ============================================================
 
-// 接受 async 闭包的泛型函数
+// 一个泛型函数：接收一个 async 闭包当参数
 async fn retry<F>(max: usize, f: F) -> Result<String, Error>
 where
-    F: AsyncFn() -> Result<String, Error>, // → 返回 Future 的闭包
+    F: AsyncFn() -> Result<String, Error>, // → 一个返回 Future 的闭包
 {
     for attempt in 0..max {
-        match f().await {                   // → 调用闭包，await 其返回的 Future
+        match f().await {                   // → 调用闭包，再等它返回的 Future
             Ok(val) => return Ok(val),
             Err(_) if attempt < max - 1 => continue,
             Err(e) => return Err(e),
@@ -281,28 +354,37 @@ where
 }
 ```
 
-> **迁移提示**：如果你有使用 `Fn() -> impl Future<Output = T>` 的旧代码，
-> 考虑切换到 `AsyncFn() -> T` 以获取更清晰的签名。
+> **💡 生活比喻**
+> 这三个 trait 的区别，就像三样东西的使用规矩：
+> - `AsyncFn` 像**公用字典**：谁都能反复查，但不能往上写字（只读借用）。
+> - `AsyncFnMut` 像**记账本**：可以反复用，每用一次可以往上记一笔（可写借用）。
+> - `AsyncFnOnce` 像**一次性门票**：只能用一次，用掉就没了（把它记住的东西整个拿走，所有权交出去）。
+
+`retry` 的意思是“最多试 `max` 次”。每试一次，就调用一下传进来的异步闭包：成功了，把结果交回去；失败了，只要没到次数上限就再试；最后一次还失败，就把错误交回去。
+
+> **迁移提示**：如果你有旧代码用的是 `Fn() -> impl Future<Output = T>`，可以考虑换成 `AsyncFn() -> T`，签名更清楚。
 
 <details>
-<summary><strong>练习：设计异步服务 Trait</strong>（点击展开）</summary>
+<summary>🏋️ <strong>练习：设计一个异步服务的 trait</strong>（点击展开）</summary>
 
-**挑战**：设计带有异步 `get` 和 `set` 方法的 `Cache` trait。提供两种实现：`HashMap`（内存）和模拟的 Redis 后端（用 `tokio::time::sleep` 模拟网络延迟）。编写一个对两种实现都适用的泛型函数。
+**挑战**：设计一个 `Cache` trait（缓存：把数据先存起来，下次直接取用）。它有两个异步方法：`get`（按 key 取数据）和 `set`（存数据）。给它写两种实现：一种用 `HashMap`（数据直接放在内存里），一种假装是 Redis（一个常见的数据库，通常要通过网络访问），用 `tokio::time::sleep` 模拟网络延迟。最后写一个泛型函数，两种实现都能传进去用。
+
+先自己动手写一写，再展开看答案。
 
 <details>
-<summary>参考答案</summary>
+<summary>🔑 参考答案</summary>
 
 ```rust
 // ============================================================
-// 练习：Cache trait — 展示异步 trait 的静态分发能力
+// 练习：Cache trait — 看看异步 trait 的静态分发能做什么
 // ============================================================
 // 同一个 trait，两种实现：
-//   MemoryCache → 零延迟，直接操作 HashMap
-//   RedisCache  → 模拟网络延迟（sleep）
-// cache_demo 是泛型函数，通过静态分发同时支持两者，
-// 没有装箱、没有动态分发开销。
-// ⚠️ 注意：tokio::sync::Mutex 用于异步上下文，
-//    防止在持锁状态下跨越 .await 导致的死锁。
+//   MemoryCache → 没有延迟，直接操作 HashMap
+//   RedisCache  → 假装有网络延迟（用 sleep 模拟）
+// cache_demo 是泛型函数，靠静态分发同时支持两者，
+// 不用装箱，也没有动态分发的开销。
+// ⚠️ 注意：这里用的是 tokio::sync::Mutex——专门给异步代码用的锁。
+//    拿钥匙（加锁）这一步也要 .await，能避免“拿着钥匙跨过 .await”造成的死锁。
 // ============================================================
 
 use std::collections::HashMap;
@@ -331,19 +413,19 @@ impl MemoryCache {
 impl Cache for MemoryCache {
     async fn get(&self, key: &str) -> Option<String> {
         self.store.lock().await.get(key).cloned()
-        // → 获取锁 → 查找 key → 返回 cloned 值（Option）
+        // → 拿到钥匙（加锁）→ 按 key 查找 → 返回一份拷贝（装在 Option 盒子里）
     }
 
     async fn set(&self, key: &str, value: String) {
         self.store.lock().await.insert(key.to_string(), value);
-        // → 获取锁 → 插入键值对 → 锁自动释放
+        // → 拿到钥匙（加锁）→ 存进一对 key 和 value → 出了这一行，钥匙自动还回去（解锁）
     }
 }
 
-// --- 模拟 Redis 实现 ---
+// --- 假装的 Redis 实现 ---
 struct RedisCache {
     store: Mutex<HashMap<String, String>>,
-    latency: Duration, // 模拟网络往返时间
+    latency: Duration, // 假装网络来回一趟要花的时间
 }
 
 impl RedisCache {
@@ -357,22 +439,22 @@ impl RedisCache {
 
 impl Cache for RedisCache {
     async fn get(&self, key: &str) -> Option<String> {
-        sleep(self.latency).await; // ← 模拟网络往返延迟
+        sleep(self.latency).await; // ← 假装在等网络来回一趟
         self.store.lock().await.get(key).cloned()
     }
 
     async fn set(&self, key: &str, value: String) {
-        sleep(self.latency).await; // ← 模拟网络往返延迟
+        sleep(self.latency).await; // ← 假装在等网络来回一趟
         self.store.lock().await.insert(key.to_string(), value);
     }
 }
 
-// --- 泛型函数：适用于任何 Cache 实现 ---
+// --- 泛型函数：任何实现了 Cache 的类型都能用 ---
 async fn cache_demo<C: Cache>(cache: &C, label: &str) {
     cache.set("greeting", "Hello, async!".into()).await;
     let val = cache.get("greeting").await;
     println!("[{label}] greeting = {val:?}");
-    // → 静态分发：编译器为 MemoryCache 和 RedisCache 各生成一份代码
+    // → 静态分发：编译器给 MemoryCache 和 RedisCache 各抄一份专用代码
 }
 
 #[tokio::main]
@@ -385,18 +467,23 @@ async fn main() {
 }
 ```
 
-**关键要点**：相同的泛型函数通过静态分发同时适用于两种实现，没有装箱、没有分配开销。如果你需要在多线程运行时中 spawn 这些 future，添加 `trait_variant::make(SendCache: Send)` 以获取 `Send` 约束。对于动态分发，使用手动 `Box::pin` 或 `async-trait` crate。
+> **📖 名词解释**
+> - **`HashMap`**：一种“按名字找东西”的存储结构。给它一个 key（名字），它帮你找到对应的 value（值）。
+> - **`Mutex`**：一间一次只能进一个人的房间。进去拿钥匙（加锁），出来把钥匙还回去（解锁）。这里的 `tokio::sync::Mutex` 是给异步代码用的版本，拿钥匙这一步也要 `.await`。
+> - **`tokio::time::sleep`**：让异步任务先等一段时间再往下做。等的时候，它不会卡住别的任务。例子里的 50 表示等 50 毫秒。
+> - **`#[tokio::main]`**：写在 `main` 函数上面的一枚“印章”，帮你启动 tokio 运行时。
+
+**关键要点**：同一个泛型函数，靠静态分发就能同时用在两种实现上，不用装箱，也没有分配的开销。如果你要把这些 future 交给多线程运行时去 spawn，就加上 `trait_variant::make(SendCache: Send)`，拿到 `Send` 约束。要用动态分发的话，用手动的 `Box::pin`，或者 `async-trait` crate。
 
 </details>
 </details>
 
-> **关键要点 -- 异步 Trait**
-> - 从 Rust 1.75 开始，你可以直接在 trait 中写 `async fn`（不需要 `#[async_trait]` crate）
-> - `trait_variant::make` 自动生成用于 spawn 任务的 `Send` 变体（仅限静态分发）
-> - 异步闭包 (`async Fn()`) 在 Rust 1.85 中稳定——适用于回调和中间件
-> - 对于性能关键代码，优先选择静态分发 (`<S: Service>`) 而非 `dyn`
+> **关键要点 — 异步 Trait**
+> - 从 Rust 1.75 开始，你可以直接在 trait 里写 `async fn`（不再需要 `#[async_trait]` 这个 crate）
+> - `trait_variant::make` 自动生成用来 spawn 任务的 `Send` 变体（只能在静态分发下用）
+> - 异步闭包（`async Fn()`）在 Rust 1.85 稳定——适合用在回调和中间件里
+> - 对性能很关键的代码，优先选静态分发（`<S: Service>`），别用 `dyn`
 
-> **另请参阅：** [第 13 章 -- 生产模式](ch13-production-patterns.md) 了解 Tower 的 `Service` trait，[第 6 章 -- 手工构建 Future](ch06-building-futures-by-hand.md) 了解手动 trait 实现
+> **另请参阅：** [第 13 章 — 生产模式](ch13-production-patterns.md) 认识 Tower 库里的 `Service` trait；[第 6 章 — 手工构建 Future](ch06-building-futures-by-hand.md) 学习怎样手动实现 trait
 
 ***
-

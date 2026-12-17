@@ -1,6 +1,10 @@
-## 快速参考卡
+## 快速参考卡：拿不准该用哪种写法时，查这里
 
-### 模式决策指南
+这一章是用来查的，不用背。学到一半忘了“什么情况该用哪种模式”“某个约束是什么意思”，翻到这里找就行。
+
+### 模式决策指南：遇到什么需求，用哪种模式
+
+下面这棵“决策树”这样读：每一组的第一行是“你遇到了什么需求”；下面缩进、以 `└──` 或 `├──` 开头的那一行是答案。答案有好几个时，先看各自的条件，再挑一个。括号里写的是讲这个模式的章节。
 
 ```text
 需要基本类型（primitive）的类型安全？
@@ -13,7 +17,7 @@
 └── PhantomData（第 4 章）
 
 需要打破 Rc/Arc 引用循环？
-└── Weak<T> / sync::Weak<T>（第 8 章）
+└── Weak<T> / sync::Weak<T>（第 9 章）
 
 需要等待条件而不忙等待（busy-looping）？
 └── Condvar + Mutex（第 6 章）
@@ -37,7 +41,7 @@
 └── 借用本地数据 → thread::scope
 
 需要异步 I/O 或并发网络？
-├── 基础 → tokio + async/await（第 15 章）
+├── 基础 → tokio + async/await（第 16 章）
 └── 高级（流、中间件）→ 参见 Async Rust 训练
 
 需要错误处理？
@@ -45,71 +49,95 @@
 └── 应用 → anyhow（Result<T>）
 
 需要防止值被移动？
-└── Pin<T>（第 8 章）— Future、自引用类型所需
+└── Pin<T>（第 9 章）— Future、自引用类型所需
 ```
+
+> **📖 名词解释**
+> - **Newtype（新类型模式）**：给一个普通的类型套一层新“外壳”，让它变成另一种类型。这样“米”和“秒”就不会被加到一起。第 3 章讲。
+> - **类型状态模式（Type-state）**：把“东西现在处在哪个阶段”写进类型里。阶段不对，代码就编译不过。第 3 章讲。
+> - **PhantomData**：贴在类型上的一张“标签”，自己不占内存，只用来告诉编译器一些规矩。第 4 章讲。
+> - **引用循环**：两个值互相牵着对方不放，谁也丢不掉，内存一直收不回来。`Weak<T>` 是“认得人、但不牵着人”的弱引用，专门用来打破这种循环。
+> - **忙等待（busy-looping）**：不停地问“好了吗？好了吗？”，白白浪费 CPU。`Condvar` 像一只铃铛：条件满足了才摇铃，叫醒等着的人。
+> - **封闭集合 / 开放集合**：封闭集合是“有哪几种，数得清，以后不再加”；开放集合是“以后还可能加新的”。
+> - **热路径 / 冷路径**：程序里被跑成千上万遍的地方叫热路径，越快越好；偶尔才跑一次的叫冷路径。
+> - **临界区**：同一时刻只允许一个线程进入的一小段代码。
+> - **`RwLock`**：一把“读可以一起来、写必须单独来”的锁。
+> - **惰性一次性初始化**：等到第一次用的时候才创建，而且只创建这一次。
+> - **Actor**：一个独占数据的小角色。别人只能通过通道给它发消息，不能直接碰它的数据。
+> - **`rayon`**：一个帮你把计算分给多个线程的库。
 
 ### Trait 约束速查表
 
+写泛型时，尖括号里的 `T: 某某` 是在说：“填进来的类型，必须会做某件事。”下面是最常见的几种：
+
 | 约束 | 含义 |
 |-------|---------|
-| `T: Clone` | 可被复制 |
-| `T: Send` | 可被移动到另一个线程 |
-| `T: Sync` | `&T` 可在线程间共享 |
-| `T: 'static` | 不包含非 'static 的引用 |
-| `T: Sized` | 编译期已知大小（默认） |
-| `T: ?Sized` | 大小可能未知（`[T]`、`dyn Trait`） |
-| `T: Unpin` | 固定（pin）后移动是安全的 |
-| `T: Default` | 有默认值 |
-| `T: Into<U>` | 可转换为 `U` |
-| `T: AsRef<U>` | 可借用为 `&U` |
-| `T: Deref<Target = U>` | 自动解引用为 `&U` |
-| `F: Fn(A) -> B` | 可调用，不可变借用状态 |
-| `F: FnMut(A) -> B` | 可调用，可能修改状态 |
-| `F: FnOnce(A) -> B` | 仅可调用一次，可能消耗状态 |
+| `T: Clone` | 可以复制出一份新的 |
+| `T: Send` | 可以交给另一个线程去用 |
+| `T: Sync` | 它的只读借用 `&T` 可以让多个线程同时共用 |
+| `T: 'static` | 里面没有任何“活不到最后”的借用 |
+| `T: Sized` | 大小在编译期就已经知道（默认都这样要求） |
+| `T: ?Sized` | 大小可以不知道（比如 `[T]`、`dyn Trait`） |
+| `T: Unpin` | 被钉住（pin）以后再挪动也安全 |
+| `T: Default` | 有一个默认值 |
+| `T: Into<U>` | 可以变成 `U` |
+| `T: AsRef<U>` | 可以借出一份 `&U` 来用 |
+| `T: Deref<Target = U>` | 用的时候自动当成 `&U` |
+| `F: Fn(A) -> B` | 可以调用；调用时只只读借用它记住的东西 |
+| `F: FnMut(A) -> B` | 可以调用；调用时可能会改它记住的东西 |
+| `F: FnOnce(A) -> B` | 只能调用一次；调用时可能把它记住的东西用掉 |
 
 ### 生命周期省略规则
 
-编译器在三种情况下会自动插入生命周期（这样你就不必手动写）：
+**生命周期省略（elision）**的意思是：有些地方的生命周期太明显了，编译器愿意替你补上，不用你亲手写。编译器只在下面三种情况下这么做：
 
 ```rust
-// 生命周期省略（elision）规则 —— 编译器自动推断，无需手写。
-// → 'a 是生命周期参数，表示引用的有效范围。
+// 生命周期省略（elision）规则 —— 编译器自动帮你补上，不用手写。
+// → 'a 是生命周期参数，意思是“这个引用能活多久”。
 
-// 规则 1：每个引用参数获得自己的生命周期
-// → 不带 self 的函数，每个引用入参各得一个独立生命周期。
+// 规则 1：每个引用参数各拿一个自己的生命周期
+// → 不带 self 的函数里，每个引用参数各算各的，互不相干。
 // fn foo(x: &str, y: &str)  →  fn foo<'a, 'b>(x: &'a str, y: &'b str)
 
-// 规则 2：如果只有一个输入生命周期，它用于所有输出
-// → 单一输入引用时，输出引用共享同一生命周期（生命周期一致）。
+// 规则 2：如果只有一个输入生命周期，返回的引用也用它
+// → 只有一个引用参数时，返回的引用和它共用同一个生命周期。
 // fn foo(x: &str) -> &str   →  fn foo<'a>(x: &'a str) -> &'a str
 
-// 规则 3：如果某个参数是 &self 或 &mut self，它的生命周期被使用
-// → 方法的输出引用默认绑定 self 的生命周期（方法返回的引用不能活得比 &self 更久）。
+// 规则 3：如果参数里有 &self 或 &mut self，就用 self 的生命周期
+// → 方法返回的引用，默认和 self 一样长（不能活得比 &self 更久）。
 // fn foo(&self, x: &str) -> &str  →  fn foo<'a>(&'a self, x: &str) -> &'a str
 ```
 
-**你必须手动写显式生命周期的情况**：
-- 多个输入引用且有一个引用输出（编译器无法猜测哪个输入）
-- 持有引用的结构体字段：`struct Ref<'a> { data: &'a str }`
-- 当你需要不带借用引用的数据时的 `'static` 约束
+> **📖 名词解释**
+> - **输入生命周期 / 输出生命周期**：函数参数里引用的生命周期叫“输入”，返回值里引用的生命周期叫“输出”。
+
+下面三种情况，编译器猜不出来，**你必须亲手写出生命周期**：
+
+- 函数有好几个引用参数，返回的又是一个引用——编译器猜不出返回的那个是跟着哪一个参数
+- 结构体的字段里存着引用：`struct Ref<'a> { data: &'a str }`
+- 你需要“完全不借用别人数据”的值，这时加上 `'static` 约束
 
 ### 常见 Derive Trait
 
+**派生（derive）**像盖印章：你在类型上写一行 `#[derive(...)]`，编译器就自动替你把这些常见能力“盖”到类型上，不用自己手写。
+
 ```rust
-// → #[derive(...)]：派生宏，为类型自动实现常用 trait，无需手写 impl。
+// → #[derive(...)]：派生宏。你一点名，编译器就替类型自动实现这些常用的 trait。
 #[derive(
-    Debug,          // → 实现 Debug，支持 {:?} 格式化打印（调试用）。
-    Clone,          // → 实现 Clone，支持 .clone() 显式深拷贝。
-    Copy,           // → 实现 Copy，赋值时隐式按位复制（仅适用于简单类型，无 Drop）。
-    PartialEq, Eq,  // → 实现 == / != 比较；Eq 要求全等（Eq 需 Self: PartialEq）。
-    PartialOrd, Ord, // → 实现 < > 比较 + 排序；Ord 提供全序（cmp）。
-    Hash,           // → 实现 Hash，使类型可作 HashMap/HashSet 的键。
-    Default,        // → 实现 Default，支持 Type::default() 构造默认值。
+    Debug,          // → 能用 {:?} 打印出来，方便排查问题。
+    Clone,          // → 能用 .clone() 复制出一份新的。
+    Copy,           // → 赋值时悄悄复制一份，原值还能用（只适用于简单类型，不能带 Drop）。
+    PartialEq, Eq,  // → 能用 == 和 != 比较；Eq 额外保证“相等”这个说法完全靠得住。
+    PartialOrd, Ord, // → 能比大小、能排序；Ord 还提供 cmp() 这种完整的比较。
+    Hash,           // → 能算“指纹”，所以可以当 HashMap/HashSet 的键。
+    Default,        // → 有默认值，可以用 Type::default() 造一个出来。
 )]
 struct MyType { /* ... */ }
 ```
 
 ### 模块可见性快速参考
+
+“可见性”回答的是一个问题：这个东西，谁能用？
 
 ```text
 pub           → 对所有人可见
@@ -119,17 +147,24 @@ pub(in path)  → 在特定路径内可见
 （无）        → 对当前模块 + 子模块私有
 ```
 
+> **📖 名词解释**
+> - **crate**：Rust 里的一个“包”，可以是一整个程序，也可以是一个库。
+> - **模块**：crate 里用来分门别类的一个个小房间。`mod` 可以嵌套，外面那层叫**父模块**。
+> - **path（路径）**：像文件夹路径那样写出来的位置，用来指明“在哪个模块里面”。
+
 ### 延伸阅读
 
-| 资源 | 原因 |
+想把某一块学得更深，可以接着看这些（都是英文资料）：
+
+| 资源 | 为什么值得看 |
 |----------|-----|
-| [Rust 设计模式](https://rust-unofficial.github.io/patterns/) | 惯用模式与反模式的目录 |
-| [Rust API 指南](https://rust-lang.github.io/api-guidelines/) | 精打磨公共 API 的官方清单 |
-| [Rust Atomics and Locks](https://marabos.nl/atomics/) | Mara Bos 对并发原语的深入讲解 |
-| [The Rustonomicon](https://doc.rust-lang.org/nomicon/) | unsafe Rust 与黑暗角落的官方指南 |
-| [Error Handling in Rust](https://blog.burntsushi.net/rust-error-handling/) | Andrew Gallant 的全面指南 |
-| [Jon Gjengset — Crust of Rust 系列](https://www.youtube.com/playlist?list=PLqbS7AVVErFiWDOAVrPt7aYmnuuOLYvOa) | 对迭代器、生命周期、通道等的深入讲解 |
-| [Effective Rust](https://www.lurklurk.org/effective-rust/) | 改进 Rust 代码的 35 种具体方法 |
+| [Rust 设计模式](https://rust-unofficial.github.io/patterns/) | 一份清单，列出了地道的写法和常见的坏写法 |
+| [Rust API 指南](https://rust-lang.github.io/api-guidelines/) | 官方出的检查清单，教你怎么把对外开放的接口打磨好 |
+| [Rust Atomics and Locks](https://marabos.nl/atomics/) | Mara Bos 写的，把原子操作和锁讲得很透 |
+| [The Rustonomicon](https://doc.rust-lang.org/nomicon/) | 官方写的 `unsafe` Rust 指南，专门讲那些危险的地方 |
+| [Error Handling in Rust](https://blog.burntsushi.net/rust-error-handling/) | Andrew Gallant 写的，把错误处理讲了个遍 |
+| [Jon Gjengset — Crust of Rust 系列](https://www.youtube.com/playlist?list=PLqbS7AVVErFiWDOAVrPt7aYmnuuOLYvOa) | 视频课，深入讲迭代器、生命周期、通道等 |
+| [Effective Rust](https://www.lurklurk.org/effective-rust/) | 改进 Rust 代码的 35 种具体办法 |
 
 ***
 

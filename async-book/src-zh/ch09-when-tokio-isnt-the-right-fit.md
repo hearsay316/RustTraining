@@ -1,20 +1,29 @@
 # 9. 当 Tokio 不合适时
 
 > **你将学到什么：**
-> - `'static` 困境：当 `tokio::spawn` 迫使你四处使用 `Arc` 时
-> - `LocalSet`：为 `!Send` Future 设计的单线程执行环境
-> - `FuturesUnordered`：借用友好的并发（无需 spawn）
-> - `JoinSet`：托管的 spawn 任务集合
-> - 编写与运行时（runtime）无关的库
+> - `'static` 困境：`tokio::spawn` 逼得你到处用 `Arc`，这是为什么
+> - `LocalSet`：专门给 `!Send` Future 准备的单线程执行环境
+> - `FuturesUnordered`：可以直接借用数据的并发（不用 `spawn`）
+> - `JoinSet`：一组有人替你管着的 `spawn` 任务
+> - 怎样写一个和运行时（runtime）无关的库
+
+> **📖 名词解释**（看不懂没关系，后面还会细讲）
+> - **spawn**：把一个 Future 交给运行时，让它变成一个独立的**任务（Task）**，在后台自己往前跑。
+> - **运行时 / 执行器（runtime / executor）**：负责催单的服务台，不停地推动异步任务往前走。
+> - **`'static`**：一个“能活到程序结束”的标记。说 Future 满足 `'static`，意思是它手里没有借来的、可能半路消失的数据。
+> - **`Send` / `!Send`**：`Send` 是一种能力清单（trait），意思是“这个值可以放心地搬到别的线程去”。`!Send` 读作“不是 `Send`”，就是没有这份能力。
+> - **线程（thread）**：程序里一条独立干活的流水线，可以想成一个工人。
+> - **`JoinHandle`**：`tokio::spawn` 递给你的一张凭证。攥着它 `.await`，就能等到任务的结果。
+> - **`TaskTracker`**：tokio 的配套工具库 `tokio-util` 里另一种“任务登记簿”，本章不细讲。
 
 ```mermaid
 graph TD
-    START["需要并发 Future？"] --> STATIC{"Future 是否满足 'static？"}
-    STATIC -->|是| SEND{"Future 是否为 Send？"}
-    STATIC -->|否| FU["FuturesUnordered<br/>在当前 Task 上运行"]
+    START["需要并发（让多个 Future 一起往前跑）？"] --> STATIC{"Future 满足 'static 吗？"}
+    STATIC -->|是| SEND{"Future 是 Send 吗？"}
+    STATIC -->|否| FU["FuturesUnordered<br/>在当前任务上运行"]
     SEND -->|是| SPAWN["tokio::spawn<br/>多线程"]
     SEND -->|否| LOCAL["LocalSet<br/>单线程"]
-    SPAWN --> MANAGE{"需要跟踪/中止 Task？"}
+    SPAWN --> MANAGE{"需要跟踪或中止任务吗？"}
     MANAGE -->|是| JOINSET["JoinSet / TaskTracker"]
     MANAGE -->|否| HANDLE["JoinHandle"]
 
@@ -26,129 +35,171 @@ graph TD
     style HANDLE fill:#e8f4f8,stroke:#2980b9,color:#000
 ```
 
-## 'static Future 困境
+这张图是这一章的“地图”。从最上面的方框出发，顺着箭头走：菱形框是问题，回答“是”或“否”；长方形框是结论，告诉你该用哪个工具。
 
-Tokio 的 `spawn` 要求 `'static` Future。这意味着你无法在 spawn 的任务中借用局部数据：
+图里的“并发（concurrency）”，是指一个工人在几件事之间来回切换，看起来像同时做。“多线程”就是几个工人一起干，“单线程”就是只有一个工人干。`'static` 和 `Send` 现在不懂没关系，下面马上讲。
+
+## 'static Future 困境：spawn 出去的任务，不能借用数据
+
+先打个比方。
+
+> **💡 生活比喻**
+> 把你写的函数想成一位坐在工位上的职员，桌上的东西就是这个函数的局部变量。
+>
+> `spawn` 像把一张取餐小票（Future）交给外面的服务台（运行时），托它把这一单做完。服务台手底下有一群工人（线程），这一单可能派给其中任何一个，也不一定马上做——很可能你已经下班了，工人才来取活干。
+>
+> 关键在这：职员一下班，工位就会被清空。小票上要是写着“材料到我桌上的文件夹里拿”，工人来了就会扑个空。所以服务台定了一条硬规矩：交过来的小票，不许写“到我桌上拿东西”这类话。
+>
+> 对应到程序里：职员下班、工位清空，是函数返回、局部数据消失；小票上“到我桌上拿”那句话，是借用（`&`）；那条硬规矩，就是 `spawn` 要求的 `'static`。
+
+回到技术本身。Tokio 的 `spawn` 要求 Future 满足 `'static`。`'static` 的本意是“一直活到程序结束”。放在这里是说：这个 Future 手里不能攥着借来的、可能半路消失的东西。它用到的数据，要么归它自己所有（代码里写成 **owned**），要么本来就能活到程序结束。所以，你没办法在 spawn 出去的任务里借用局部数据。
+
+> **📖 名词解释**
+> - **局部变量（local variable）**：只在某个函数里用的变量。函数一返回，它们就被收走。
+> - **所有权（ownership）**：每个值都有唯一的主人；主人把它交出去（move）以后，自己就不能再用了。
+> - **借用（borrow，`&`）**：向主人借来用一用。`&[String]`、`&T` 里的 `&` 都表示“这是借来的”。
+> - **生命周期（lifetime）**：给“借用关系能维持多久”做的标记，保证借来的东西还在用时不会被主人扔掉。
+> - **owned（归自己所有）**：一个值的主人是它自己，不是向别人借的。
+> - **`clone`**：复制一份，得到一个归自己所有的新数据。
+> - **`Arc`**：几个人共用一件东西，上面记着“现在有几人在用”，最后一个走的人负责关灯。
 
 ```rust
 // ============================================================
-// 核心概念：'static 约束的根源
+// 重点：'static 这个约束是从哪来的
 // ============================================================
-// tokio::spawn 将 Future 所有权移交给运行时，运行时线程池可以在
-// 调用者函数返回后继续执行该任务。因此任何借用（&T）都无法被
-// 编译器证明在任务执行期间始终有效——必须全部使用 owned 数据。
-// 设计理由：这是 Rust 所有权模型对安全并发的自然约束，
-// 避免了 Go 中 goroutine 引用悬垂数据的运行时风险。
+// tokio::spawn 会把 Future 连同它的所有权，一起交给运行时。
+// 运行时手下有一群工人（线程池），这个任务完全可以等调用 spawn 的
+// 那个函数返回以后，再接着往下做。
+// 所以，任务要是借用了外面的数据（&T），编译器就没法保证
+// “任务还在跑的整个期间，被借的东西一直都在”。
+// 结论：任务里用到的数据，必须全部归任务自己所有（owned）。
+// 为什么这样设计：这是 Rust 的所有权规矩，放在并发场合下的自然结果。
+// Rust 没有垃圾回收，不会替你盯着“这块数据还在不在”，所以只能靠
+// 'static 这条约束，在编译的时候就保证：任务活着的时候，它用到的数据一定还活着。
 // ============================================================
 
 async fn process_items(items: &[String]) {
-    // ❌ 不能这样做 —— items 是借用的引用，不满足 'static
+    // ❌ 不能这样写 —— items 是借来的，不满足 'static
     // for item in items {
     //     tokio::spawn(async {
     //         process(item).await;
     //     });
     // }
 
-    // 😐 妥协方案 1：逐个克隆
+    // 😐 妥协办法 1：每个任务自带一份复印件
     for item in items {
-        let item = item.clone(); // → 复制数据，获得 owned String
+        let item = item.clone(); // → 复制一份数据，得到一个归自己所有的 String（owned）
         tokio::spawn(async move {
-            process(&item).await; // item 已被移入，满足 'static
+            process(&item).await; // item 已经被移进任务里（move），所以满足 'static
         });
     }
 
-    // 😐 妥协方案 2：Arc + 共享引用
-    let items = Arc::new(items.to_vec()); // 所有数据放入 Arc
+    // 😐 妥协办法 2：把数据放进 Arc，大家一起用
+    let items = Arc::new(items.to_vec()); // → 把所有数据装进 Arc 这个“共用收纳盒”
     for i in 0..items.len() {
-        let items = Arc::clone(&items);    // 每个任务持有一个 Arc 句柄
+        let items = Arc::clone(&items);    // → 每个任务拿一个 Arc 的把手（只是多记一个“有人在用”）
         tokio::spawn(async move {
-            process(&items[i]).await;      // 通过 Arc 索引访问，没有借用
+            process(&items[i]).await;      // → 通过 Arc 按下标取数据，不是借用外面的局部数据
         });
     }
 }
 ```
 
-这确实烦人。在 Go 中，你只需要写 `go func() { use(item) }()`。但在 Rust 中，所有权制度迫使你思考谁拥有数据以及它的生命周期有多长——这是编译期安全保障的代价。
+对照比方：妥协办法 1 是“复印一份，夹在小票里一起交上去”，也就是 `clone`；妥协办法 2 是“把材料放进公共储物柜”，也就是 `Arc`。
+
+这确实烦人。在 Go 里，你只需要写 `go func() { use(item) }()`，一行就完事。可在 Rust 里，所有权规矩逼着你想清楚两件事：这份数据归谁所有？它能活多久（也就是它的**生命周期**）？这份麻烦，是编译期安全保障的代价：多想一步，换来程序还没跑、编译器检查的时候就拦下这类错误。
 
 ### `tokio::spawn` 的替代方案
 
-并非每个并发问题都需要 `spawn`。以下是三个工具，各自解决一种*不同的*约束：
+不是每个并发问题都得用 `spawn`。先补一句 `Send` 的事：`tokio::spawn` 用的是多线程的运行时，任务可能在几个工人之间转手，所以任务里的东西都必须能搬到别的流水线上去，也就是 `Send`。
+
+下面三个工具，各自解开一种**不同**的约束。还接着用“交给服务台”的比方：
+
+> **💡 生活比喻**
+> - **`FuturesUnordered`——干脆不交出去。** 你坐在自己的工位上，手里捏着一叠小票，一张一张地催。小票没催完你就不下班，所以小票上写着“到我桌上拿”也没关系。
+> - **`LocalSet`——照样交给服务台，但只许这条流水线做。** 小票照样交出去，只加一条要求：“不许转给别的工人。”这样，不能跨流水线搬的东西也能用。不过这一单仍然可能在你下班以后才做，所以小票上还是不许写借来的东西。
+> - **`JoinSet`——照样交给服务台，外加一本登记簿。** 两条要求一条也不少。区别是服务台给你一本登记簿：这批任务谁做完了、谁还没做，一目了然，还能一口气全部叫停。
 
 ```rust
 // ============================================================
-// 核心概念：三种 spawn 替代方案及其适用场景
+// 重点：spawn 的三个替代品，各管一件事
 // ============================================================
-// 1. FuturesUnordered → 解决 'static 约束
-//    在当前任务本地驱动多个 Future，不涉及线程迁移
-// 2. LocalSet → 解决 Send 约束（但仍需 'static）
-//    在单线程上运行 !Send 类型（Rc、Cell、RefCell 等）
-// 3. JoinSet → 解决任务管理（仍需 'static + Send）
-//    提供自动清理、批量取消、结果收集
+// 1. FuturesUnordered → 解开 'static 这个约束
+//    在当前任务里直接催多个 Future，任务不会被搬到别的线程
+// 2. LocalSet → 解开 Send 这个约束（但仍然需要 'static）
+//    在一个线程上运行 !Send 类型的代码（用到 Rc、Cell、RefCell 等）
+// 3. JoinSet → 解决“怎么管任务”（仍然需要 'static + Send）
+//    自带自动清理、批量取消、收集结果
 // ============================================================
 
-// --- 1. FuturesUnordered：完全避开 'static 限制 ---
-// 核心原理：所有 Future 都在当前任务上被 poll，没有线程迁移，
-// 因此不需要 Send + 'static。共享一个任务的好处是零内存分配开销，
-// 代价是所有 Future 串行 poll——一个阻塞会影响其他。
+// --- 1. FuturesUnordered：彻底躲开 'static 限制 ---
+// 道理：所有 Future 都在当前任务上被 poll（催单），任务不跨线程搬家，
+// 所以不需要 Send + 'static。
+// 好处：这些 Future 挤在同一个任务里，不用为每个 Future 另外申请内存
+//       （零内存分配开销）。
+// 代价：所有 Future 是一个接一个排队被 poll 的（串行）——
+//       只要有一个卡住不动（阻塞），其他的也跟着被拖住。
 use futures::stream::{FuturesUnordered, StreamExt};
 
 async fn process_items_with_futures(items: &[String]) {
     let futures: FuturesUnordered<_> = items
         .iter()
         .map(|item| async move {
-            // ✅ 直接在闭包中借用 item，不需要 clone
-            //    因为 async 块在当前上下文被 poll，
-            //    item 的引用在 await 点之前始终有效
+            // ✅ 直接在闭包里借用 item，不用 clone
+            //    因为这个 async 块是在当前任务里被 poll 的，
+            //    item 的引用在被 .await 的这段时间里一直有效
             process(item).await
         })
         .collect();
-    // ↑ .collect() 将所有 Future 收集到一个集合中
+    // ↑ .collect() 把造出来的所有 Future 收进一个集合里
 
-    // for_each 逐一等待每个 Future 完成
+    // for_each：等这些 Future 一个一个做完，每做完一个就处理它的结果
     futures.for_each(|result| async move {
         println!("Result: {result:?}");
     }).await;
-    // → 所有 Future 执行完毕
+    // → 走到这里，所有 Future 都做完了
 }
 
-// --- 2. tokio::task::LocalSet：在当前线程运行 !Send Future ---
-// ⚠️ 注意：仍然需要 'static，只是解除了 Send 约束
-// 适用场景：需要 Rc/Cell/RefCell 等 !Send 类型，但愿意放弃多线程
+// --- 2. tokio::task::LocalSet：在当前线程上运行 !Send 的 Future ---
+// ⚠️ 注意：它仍然需要 'static，只是不再要求 Send
+// 什么时候用：你的任务要用 Rc、Cell、RefCell 这类 !Send 类型，
+//             并且愿意放弃“多个线程一起跑”
 use tokio::task::LocalSet;
 
 let local_set = LocalSet::new();
 local_set.run_until(async {
     tokio::task::spawn_local(async {
-        // → 这里可以使用 Rc、Cell 等 !Send 类型
+        // → 这里可以用 Rc、Cell 等 !Send 类型
         let rc = std::rc::Rc::new(42);
         println!("{rc}");
     }).await.unwrap();
 }).await;
-// → run_until 在当前线程上驱动所有 spawn_local 任务
+// → run_until：在当前线程上催着所有 spawn_local 出来的任务往前跑
 
-// --- 3. tokio::task::JoinSet (tokio 1.21+)：托管的任务组 ---
-// ⚠️ 注意：仍然需要 'static + Send
-// 解决的是任务*管理*问题，而非 'static 或 Send 问题
-// 适用场景：动态创建任务，需要跟踪、批量取消、按完成顺序获取结果
+// --- 3. tokio::task::JoinSet（tokio 1.21+）：有人替你管着的一组任务 ---
+// ⚠️ 注意：它仍然需要 'static + Send
+// 它解决的是“怎么*管理*任务”，不是 'static 或 Send 的问题
+// 什么时候用：任务是一个一个动态创建的，你需要盯着它们、批量取消、
+//             或者按完成的先后顺序拿结果
 use tokio::task::JoinSet;
 
 async fn with_joinset() {
     let mut set = JoinSet::new();
 
     for i in 0..10 {
-        // i 是 i32（Copy 类型），自动被复制移入闭包
-        // 对于借用数据，仍需 Arc 或 clone
+        // i 是 i32（带 Copy 标记的类型），用的时候自动复制一份带进闭包
+        // 但如果闭包要用借来的数据，还是得用 Arc 或 clone
         set.spawn(async move {
             tokio::time::sleep(Duration::from_millis(100)).await;
-            i * 2  // → 任务返回值
+            i * 2  // → 任务的返回值
         });
     }
 
-    // join_next() 按完成顺序返回结果（不是 spawn 顺序）
+    // join_next()：谁先做完就先给谁的结果（不是按 spawn 的先后顺序）
     while let Some(result) = set.join_next().await {
         println!("Task completed: {:?}", result.unwrap());
     }
-    // → JoinSet 在 drop 时会自动 abort 所有未完成的任务
+    // → JoinSet 被 drop（扔掉）时，会自动 abort（中止）所有还没做完的任务
 }
 ```
 
@@ -156,106 +207,129 @@ async fn with_joinset() {
 >
 > | 你遇到的约束 | 工具 | 避开 `'static`？ | 避开 `Send`？ |
 > |---|---|---|---|
-> | 无法让 Future 满足 `'static` | `FuturesUnordered` | ✅ 是 | ✅ 是 |
-> | Future 是 `'static` 但是 `!Send` | `LocalSet` | ❌ 否 | ✅ 是 |
-> | 需要跟踪/中止 spawned 任务 | `JoinSet` | ❌ 否 | ❌ 否 |
+> | 没法让 Future 满足 `'static` | `FuturesUnordered` | ✅ 是 | ✅ 是 |
+> | Future 是 `'static`，但是 `!Send` | `LocalSet` | ❌ 否 | ✅ 是 |
+> | 需要跟踪或中止 spawn 出去的任务 | `JoinSet` | ❌ 否 | ❌ 否 |
 
-### 为库编写与运行时无关的代码
+> **📖 名词解释**
+> - **`FuturesUnordered`**：`futures` 库里的一个集合，专门装 Future。你 `.await` 它，它就在当前任务里把装进来的 Future 一个个催一遍（催，就是 poll，轮询）；谁先做完，就先交出谁的结果。
+> - **`LocalSet`、`spawn_local`、`run_until`**：`LocalSet` 是一个小型的**单线程执行器**，可以想成 tokio 的“单线程任务小组”。用 `spawn_local` 把任务登记进小组，用 `run_until` 让小组跑起来。
+> - **`Rc`、`Cell`、`RefCell`**：三种不带跨线程保护的类型。拿 `Rc` 来说，它和 `Arc` 一样是“几个人共用一件东西，记着有几人在用”，但它记数时不防着几个工人同时改。所以它没有 `Send` 标签，只能待在一条流水线上。
+> - **`JoinSet`**：tokio 的“任务登记簿”。`set.spawn` 把任务登记进去，`join_next()` 按完成的先后顺序取结果。
+> - **`Copy`**：一种标记。带它的类型（比如整数 `i32`）交给别人时会自动复制一份，自己这份还能接着用。
 
-如果你正在编写一个库——不要强制用户绑定特定运行时：
+### 写库：让代码“与运行时无关”
+
+如果你在写一个**库**，就别逼着用你的人绑定某个特定的运行时。
+
+> **💡 生活比喻**
+> 你开的是一家卖零件的铺子，顾客买回去要装进自己的机器。有的机器用 `tokio` 牌的发动机，有的用 `smol` 牌，还有的用 `async-std` 牌。要是你的零件上写着“只能装 `tokio` 牌发动机”，另外两类顾客就用不了。
+>
+> 更好的做法是：零件只按通用的接口来做。发动机选哪个牌子，让装机器的人自己决定。
+>
+> 对应到程序里：零件是你的库；发动机是运行时；装机器的人是写应用程序的人；通用的接口，就是标准库里的 `std::future::Future` 和不绑定运行时的 `futures` 工具箱。
 
 ```rust
 // ============================================================
-// 核心概念：与运行时无关的库设计
+// 重点：写库时，不绑定任何一个运行时
 // ============================================================
-// 库代码应只依赖 std::future::Future 和 futures crate，
-// 避免直接依赖 tokio（或其他运行时）。
-// 设计理由：让库用户自由选择 tokio/smol/async-std 等运行时，
-// 保持生态系统的可组合性。应用程序层面才绑定具体运行时。
+// 库里的代码应该只依赖 std::future::Future 和 futures 这个 crate（包），
+// 不要直接依赖 tokio（或者别的运行时）。
+// 为什么：这样用你的库的人，可以自由选择 tokio、smol、async-std 等运行时。
+// 大家写的各种库才能像积木一样互相拼起来用（生态系统的可组合性）。
+// 具体用哪个运行时，由应用程序自己来定。
 // ============================================================
 
-// ❌ 糟糕：库强加 tokio 依赖
+// ❌ 不好的写法：库硬塞给用户一个 tokio 依赖
 pub async fn my_lib_function() {
     tokio::time::sleep(Duration::from_secs(1)).await;
-    // → 调用这个函数的用户也被迫引入 tokio
+    // → 谁调用这个函数，谁就被迫把 tokio 也拉进来
 }
 
-// ✅ 良好：库只依赖标准库 + futures
+// ✅ 好的写法：库只依赖标准库 + futures
 pub async fn my_lib_function() {
-    // 纯计算逻辑，不依赖任何运行时设施
+    // 只做纯计算，不用任何运行时提供的东西
     do_computation().await;
 }
 
-// ✅ 良好：通过泛型接受 I/O 操作
-// 调用者传入具体的 Future 工厂
+// ✅ 好的写法：用泛型来接收 I/O 操作（读写网络、读写文件这类事）
+// 由调用的人传进来一个“造 Future 的工厂”
 pub async fn fetch_with_retry<F, Fut, T, E>(
     operation: F,
     max_retries: usize,
 ) -> Result<T, E>
 where
-    F: Fn() -> Fut,                    // 工厂闭包
-    Fut: Future<Output = Result<T, E>>, // 返回的 Future
+    F: Fn() -> Fut,                    // 工厂：调用一次，就造出一个新的 Future
+    Fut: Future<Output = Result<T, E>>, // 造出来的 Future：成功给 T，失败给 E
 {
     for attempt in 0..max_retries {
-        match operation().await {       // → 每次重试调用工厂新建 Future
+        match operation().await {       // → 每次重试，都让工厂重新造一个 Future
             Ok(val) => return Ok(val),
             Err(e) if attempt == max_retries - 1 => return Err(e),
-            // ↑ 最后一次尝试也失败时才返回错误
-            Err(_) => continue,          // 中间失败继续重试
+            // ↑ 只有到了最后一次尝试还失败，才把错误交出去
+            Err(_) => continue,          // 中途失败：不算，接着重试
         }
     }
     unreachable!()
 }
 ```
 
-> **经验法则**：库应该依赖 `futures` crate，而不是 `tokio`。
-> 应用程序应该依赖 `tokio`（或它们选择的其他运行时）。
-> 这样能保持整个生态系统的可组合性。
+> **经验法则**：写**库**，应该依赖 `futures` crate，而不是 `tokio`。
+> 写**应用程序**，才去依赖 `tokio`（或者你选的别的运行时）。
+> 这样，大家写的各种库才能一直像积木一样拼在一起用（整个生态系统的可组合性）。
+
+> **📖 名词解释**
+> - **crate / 标准库**：crate 是一个“包”（一整个程序或一个库）；标准库是 Rust 自带、不用另外下载的那个库。
+> - **泛型（generics）**：带“空格”的代码模板，用的时候把具体类型填进去。函数名后面尖括号里的 `F`、`Fut`、`T`、`E`，就是四个空格。
+> - **`Fn() -> Fut`**：一张能力清单（trait），意思是“能像函数一样调用，不收参数，调用后交出一个 `Fut`”。带这种能力的闭包（closure，可以存起来、以后再调用的小函数），在这里叫**工厂**：调用一次，就造出一个新的 Future。
+> - **`Result`**：一次操作的成功（`Ok`）或失败（`Err`）。这里成功时装的是 `T`，失败时装的是 `E`。
+> - **`unreachable!()`**：一句写给程序的保证——“按我的逻辑，走不到这一行”。真走到了，程序就报错退出。
+> - **I/O**：输入和输出，也就是读写网络、读写文件这类事。
 
 <details>
-<summary><strong>练习：FuturesUnordered vs Spawn</strong>（点击展开）</summary>
+<summary><strong>练习：FuturesUnordered 对比 Spawn</strong>（点击展开）</summary>
 
-**挑战**：以两种方式编写同一个函数——用 `tokio::spawn`（需要 `'static`）和用 `FuturesUnordered`（借用数据）。该函数接收 `&[String]`，在模拟异步（async）查找后返回每个字符串的长度。
+**挑战**：同一个函数，用两种写法各写一遍——一种用 `tokio::spawn`（需要 `'static`），一种用 `FuturesUnordered`（借用数据）。这个函数接收 `&[String]`（一串字符串的只读借用），假装做一次异步（async）查找，然后返回每个字符串的长度。
 
-比较：哪种方式需要 `.clone()`？哪种可以直接借用输入切片？
+先自己动手写一写，再回答：哪种写法需要 `.clone()`？哪种可以直接借用传进来的切片？
 
 <details>
 <summary>参考答案</summary>
 
 ```rust
 // ============================================================
-// 对比：spawn（需要 clone） vs FuturesUnordered（零拷贝借用）
+// 对比：spawn（必须 clone） vs FuturesUnordered（直接借用，一个字都不用复制）
 // ============================================================
-// spawn 方案：每个任务独立运行在不同线程上
-//   → 需要 clone 数据以满足 'static（多线程安全性）
-// FuturesUnordered 方案：所有 Future 在当前任务内被 poll
-//   → 直接借用 &[String] 即可（无跨线程迁移）
-//   → 结果按完成顺序返回，非 spawn 顺序
+// spawn 方案：每个任务独立运行，可以跑到不同的线程上
+//   → 所以必须 clone 数据，才能满足 'static（多线程安全性）
+// FuturesUnordered 方案：所有 Future 都在当前任务里被 poll
+//   → 直接借用 &[String] 就行（任务不跨线程搬家）
+//   → 结果按完成的先后顺序交出来，不是 spawn 的顺序
 // ============================================================
 
 use futures::stream::{FuturesUnordered, StreamExt};
 use tokio::time::{sleep, Duration};
 
-// 版本 1：tokio::spawn —— 需要 'static，必须克隆
+// 版本 1：tokio::spawn —— 需要 'static，所以必须克隆
 async fn lengths_with_spawn(items: &[String]) -> Vec<usize> {
     let mut handles = Vec::new();
     for item in items {
         let owned = item.clone(); // 必须克隆 —— spawn 需要 'static
         handles.push(tokio::spawn(async move {
             sleep(Duration::from_millis(10)).await;
-            owned.len() // → 使用 owned 数据
+            owned.len() // → 用的是归任务自己所有的数据（owned）
         }));
     }
 
     let mut results = Vec::new();
     for handle in handles {
         results.push(handle.await.unwrap());
-        // → 按 spawn 顺序收集结果（串行 join）
+        // → 按 spawn 的顺序一个一个等结果（串行 join）
     }
     results
 }
 
-// 版本 2：FuturesUnordered —— 借用数据，零克隆
+// 版本 2：FuturesUnordered —— 借用数据，一次都不克隆
 async fn lengths_without_spawn(items: &[String]) -> Vec<usize> {
     let futures: FuturesUnordered<_> = items
         .iter()
@@ -266,7 +340,7 @@ async fn lengths_without_spawn(items: &[String]) -> Vec<usize> {
         .collect();
 
     futures.collect().await
-    // → collect() 按完成顺序收集结果（最快完成的先返回）
+    // → collect() 按完成的先后顺序收集结果（最快做完的排在前面）
 }
 
 #[tokio::test]
@@ -274,28 +348,33 @@ async fn test_both_versions() {
     let items = vec!["hello".into(), "world".into(), "rust".into()];
 
     let v1 = lengths_with_spawn(&items).await;
-    // v1 保持插入顺序（逐个 await）
+    // v1 保持原来的插入顺序（因为是一个一个 await 的）
 
     let mut v2 = lengths_without_spawn(&items).await;
-    v2.sort(); // FuturesUnordered 按完成顺序返回，需要排序对比
+    v2.sort(); // FuturesUnordered 按完成顺序返回，所以要先排个序再比较
 
     assert_eq!(v1, vec![5, 5, 4]);
     assert_eq!(v2, vec![4, 5, 5]);
 }
 ```
 
-**关键要点**：`FuturesUnordered` 通过在当前任务上运行所有 future 来避开 `'static` 要求（不涉及线程迁移）。权衡：所有 future 共享一个任务——如果某个 future 执行了长时间 CPU 计算，会阻塞其他 future 被 poll。CPU 密集型工作应使用 `spawn` 放到独立线程上。
+> **📖 名词解释**
+> - **切片（slice）**：对着“一排连续的东西”开的取景窗。`&[String]` 就是“借来看一串字符串”，前面的 `&` 表示是借来的。
+> - **`Vec`、`usize`**：`Vec` 是一个能装很多个值的列表；`usize` 是一种不带小数、不带负号的整数。函数交回来的，就是一串长度。
+> - **`#[tokio::test]`**：写在测试函数头上的一行标注（一种宏，也就是会写代码的代码）。它会替你把 tokio 运行时启动好，让这个 `async` 测试函数能跑起来。
+> - **`assert_eq!`**：断言“这两个值必须相等”。不相等，测试就失败。
+
+**关键要点**：`FuturesUnordered` 能避开 `'static` 要求，靠的是把所有 future 都放在当前任务上跑（不涉及线程迁移）。但这得做一笔**权衡**：所有 future 挤在同一个任务里。只要有一个 future 埋头做长时间的 CPU 计算，别的 future 就会被卡住，轮不到被 poll（催单）。所以，CPU 密集型（“埋头算”）的活应该用 `spawn` 放到独立的线程上去做。
 
 </details>
 </details>
 
 > **关键要点 -- 当 Tokio 不合适时**
-> - `FuturesUnordered` 在当前任务上并发运行多个 Future——无 `'static` 要求
-> - `LocalSet` 在单线程执行器（executor）上启用 `!Send` future
-> - `JoinSet` (tokio 1.21+) 为托管的 spawn 任务组提供自动清理和按完成顺序取结果
-> - 对于库：只依赖 `std::future::Future` + `futures` crate，不直接依赖 tokio
+> - `FuturesUnordered`：在当前任务上并发运行多个 Future——没有 `'static` 要求
+> - `LocalSet`：在单线程执行器（executor）上，让 `!Send` 的 future 也能跑
+> - `JoinSet`（tokio 1.21+）：给托管的 `spawn` 任务组配上自动清理，还能按完成的先后顺序取结果
+> - 写库：只依赖 `std::future::Future` + `futures` crate，不直接依赖 tokio
 
-> **另请参阅：** [第 8 章 -- Tokio 深入探究](ch08-tokio-deep-dive.md) 了解何时 spawn 是正确的工具，[第 11 章 -- Stream](ch11-streams-and-asynciterator.md) 了解 `buffer_unordered()` 作为另一个并发限制工具
+> **另请参阅：** [第 8 章 -- Tokio 深入探究](ch08-tokio-deep-dive.md)，看什么时候 spawn 才是对的工具；[第 11 章 -- Stream](ch11-streams-and-asynciterator.md)，看另一个限制并发数量的工具 `buffer_unordered()`
 
 ***
-
