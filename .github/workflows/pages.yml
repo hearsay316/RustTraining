@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/toCN]
   workflow_dispatch:
 
 permissions:
@@ -48,7 +48,11 @@ jobs:
           which mdbook-mermaid || cargo install mdbook-mermaid
 
       - name: Build documentation
+        # With BOOKS_RELEASE_URL set, the landing page links to the EPUB and
+        # PDF files published by books.yml.
         run: cargo xtask deploy
+        env:
+          BOOKS_RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/books-latest
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

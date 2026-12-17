@@ -1,0 +1,3 @@
+# cmd.exe is unreliable with LF-only batch files; keep them CRLF everywhere.
+*.cmd text eol=crlf
+*.sh text eol=lf

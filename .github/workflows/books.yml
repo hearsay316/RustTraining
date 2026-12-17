@@ -1,0 +1,102 @@
+name: Publish EPUB and PDF books
+
+# Builds every book as EPUB and PDF and attaches the files to the rolling
+# release "books-latest", so readers always get the newest build from a stable
+# address:
+#   https://github.com/<owner>/<repo>/releases/download/books-latest/<slug>[-zh].pdf
+on:
+  push:
+    branches: [main, feat/toCN]
+    paths:
+      - '**/src/**'
+      - '**/src-zh/**'
+      - '**/book*.toml'
+      - 'xtask/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/books.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: books
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # v1
+        with:
+          toolchain: stable
+
+      # The PDFs are printed from the rendered pages, so they need the same
+      # Chinese and emoji fonts a reader's machine would have.
+      - name: Install Chinese and emoji fonts
+        run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk fonts-noto-color-emoji
+
+      - name: Cache cargo dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      # mdbook-epub only works with the mdbook version it was built for, so the
+      # three tools are pinned to a set that is known to work together.
+      - name: Install mdbook and the EPUB backend
+        run: |
+          for tool in mdbook@0.5.3 mdbook-mermaid@0.17.0 mdbook-epub@0.5.3; do
+            name="${tool%@*}"
+            version="${tool#*@}"
+            if ! "$name" --version 2>/dev/null | grep -q "$version"; then
+              cargo install "$tool"
+            fi
+          done
+
+      - name: Build the books
+        run: cargo xtask pack
+
+      - name: Publish to the "books-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_SERVER_URL: ${{ github.server_url }}
+          GH_REPOSITORY: ${{ github.repository }}
+          GH_REF: ${{ github.ref_name }}
+          GH_SHA: ${{ github.sha }}
+        run: |
+          base="$GH_SERVER_URL/$GH_REPOSITORY/releases/download/books-latest"
+          {
+            echo "每次推送到 \`$GH_REF\` 后自动重新构建。"
+            echo
+            echo "- 构建时间：\`$(date -u '+%Y-%m-%d %H:%M UTC')\`"
+            echo "- 对应提交：\`$GH_SHA\`"
+            echo
+            echo "中文版的文件名带 \`-zh\`，例如 \`async-book-zh.pdf\`。"
+            echo
+            echo "| 文件 | 大小 |"
+            echo "|---|---|"
+            for file in dist/*.epub dist/*.pdf; do
+              name="$(basename "$file")"
+              mb=$(( ($(stat -c %s "$file") + 999999) / 1000000 ))
+              echo "| [$name]($base/$name) | ${mb} MB |"
+            done
+          } > notes.md
+          # Replace the previous build so the download links never go stale.
+          gh release delete books-latest --yes --cleanup-tag || true
+          gh release create books-latest --target "$GH_SHA" \
+            --title "电子书（EPUB + PDF，自动构建）" \
+            --notes-file notes.md dist/*.epub dist/*.pdf

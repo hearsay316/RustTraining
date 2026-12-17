@@ -20,20 +20,26 @@ Each book has its own `book.toml`, `src/SUMMARY.md`, chapter markdown files, and
 
 ## Common commands
 
-Install local documentation tooling:
+Install local documentation tooling (mdbook-epub must match the mdbook version, so pin the three together):
 
 ```bash
-cargo install mdbook@0.4.52 mdbook-mermaid@0.14.0
+cargo install mdbook@0.5.3 mdbook-mermaid@0.17.0 mdbook-epub@0.5.3
 ```
 
 Build and preview through the workspace xtask alias from `.cargo/config.toml`:
 
 ```bash
 cargo xtask build     # build all books into site/
-cargo xtask serve     # build all books and serve site/ at http://localhost:3000
+cargo xtask serve     # build all books, serve site/ at http://localhost:3000, rebuild a book when its sources change
+cargo xtask serve --open --port 3001   # same, open the browser and listen on another port
 cargo xtask deploy    # build all books into docs/ for GitHub Pages artifacts
-cargo xtask clean     # remove site/ and docs/
+cargo xtask pack      # package every book as EPUB + PDF into dist/ (EN + ZH)
+cargo xtask pack --zh # Chinese editions only; `epub` and `pdf` select one format
+cargo xtask pdf --from docs   # PDF only, printed from an existing HTML build
+cargo xtask clean     # remove site/, docs/ and dist/
 ```
+
+`cargo xtask` without arguments prints this list in Chinese. `scripts/preview.*`, `scripts/pack-zh.*` and `scripts/pack-all.*` are double-click wrappers around `serve --open`, `pack --zh --open` and `pack --open`; keep them in sync when renaming commands.
 
 Build or serve one book directly:
 
@@ -42,7 +48,7 @@ cd async-book && mdbook build
 cd async-book && mdbook serve --open
 ```
 
-For the Chinese Async Rust book, use `book-zh.toml` as the active config when building directly, or use `cargo xtask build`/`serve` which handles it automatically.
+The English edition of each book uses `book.toml`; the Chinese edition of the two translated books uses `book-zh.toml`. `cargo xtask build`/`serve` handles both automatically.
 
 Rust checks for the xtask crate:
 
@@ -55,11 +61,16 @@ cargo test --package xtask <test_name>
 
 ## Architecture notes
 
-- `xtask/src/main.rs` is the site orchestrator. It defines the canonical `BOOKS` list, builds every book, writes the unified landing page, serves `site/` locally, and cleans generated output.
+- `xtask/src/main.rs` is the site orchestrator. It defines the canonical `BOOKS` list, builds every book, writes the unified landing page, serves `site/` locally, packages EPUB and PDF files into `dist/`, and cleans generated output. `epub`, `pdf` and `pack` share one argument parser (`PackOptions`) and one list of editions.
 - `cargo xtask build` writes local preview output to `site/`; `cargo xtask deploy` writes GitHub Pages output to `docs/`.
-- The async book is special-cased in xtask: it builds the English book normally, then creates a temporary `.mdbook-zh-work/` directory, copies `src-zh/`, `book-zh.toml`, and shared language-switcher/Mermaid assets, and builds Chinese output under `async-book/zh/` in the destination.
+- Books listed in `ZH_BOOKS` (xtask) have a Chinese edition in `src-zh/`. They are built bilingually: the English edition normally, then a temporary `.mdbook-zh-work/` directory inside the book that holds `src-zh/`, `book-zh.toml` (copied as `book.toml`) and the shared assets, and is built under `<book>/zh/` in the destination. Add new translated books to `ZH_BOOKS`, not to the slug match in the landing page.
+- `cargo xtask serve` polls the book sources every two seconds and rebuilds only the book whose files changed.
+- User-facing xtask messages are Chinese. On Windows the console is switched to UTF-8 for the process lifetime (`console` module); commands report errors as `Step = Result<(), String>` instead of calling `exit`, so the original code page is always restored.
+- EPUB packaging replaces Mermaid fences with PNGs rendered by the online mermaid.ink service (`MERMAID_INK_URL` overrides its base URL). The fence regex must tolerate CRLF line endings, because a Windows checkout has CRLF sources and a stricter pattern silently skips every diagram. After five diagrams fail in a row the service is treated as down and the rest stay as code blocks, so an outage never stalls a build.
+- PDF packaging does not convert Markdown itself. It stages a copy of mdBook's `print.html` next to the original (so relative assets keep working), forces every `<details>` open and appends `PDF_CSS`, then prints it with a headless Chrome, Edge or Chromium found by `find_headless_browser` (`PDF_BROWSER` overrides). Chrome's `--virtual-time-budget` is unreliable in current builds, so the print relies on the page's load event alone. CI runners need `fonts-noto-cjk` and `fonts-noto-color-emoji` for the Chinese text and the difficulty emoji.
+- When `BOOKS_RELEASE_URL` is set, the landing page links to the packaged files of each book; otherwise cards without a Chinese edition stay single links.
 - The local server in xtask is a small static file server with path decoding, null-byte rejection, traversal blocking, and canonical-path prefix checks. Preserve those checks when modifying request handling.
-- `.github/workflows/pages.yml` installs Rust, mdBook, and mdbook-mermaid, runs `cargo xtask deploy`, uploads `docs/`, and deploys to GitHub Pages on pushes to `main` or manual dispatch.
+- Two workflows publish on pushes to `main` and `feat/toCN`. `pages.yml` installs Rust, mdBook and mdbook-mermaid, runs `cargo xtask deploy` with `BOOKS_RELEASE_URL` set, and deploys `docs/` to GitHub Pages. `books.yml` installs the pinned mdbook trio plus CJK fonts, runs `cargo xtask pack`, and replaces the assets of the rolling `books-latest` release, whose `releases/download/books-latest/<slug>[-zh].epub|pdf` addresses are the public download links.
 
 ## Content conventions
 
@@ -67,3 +78,5 @@ cargo test --package xtask <test_name>
 - Book content is standard mdBook markdown. Update the relevant `src/SUMMARY.md` when adding, removing, or renaming chapters.
 - Mermaid support is configured per book through `mdbook-mermaid` and the local Mermaid JS/init files.
 - The Async Rust book has language-switcher assets in addition to Mermaid assets; keep English and Chinese structure aligned when changing shared navigation or chapter organization.
+- The Chinese editions (`async-book/src-zh/`, `rust-patterns-book/src-zh/`) are written for readers with no computing background: an everyday analogy first, then the exact technical statement; every term is explained on first use in a `📖 名词解释` blockquote, analogies go in `💡 生活比喻` blockquotes, and one fixed analogy table keeps both books consistent. The full rules are in `ZH-TRANSLATION-STYLE.md`.
+- In the Chinese editions only prose and code comments may differ from the English source. Code, diagram structure, heading levels, the first-line chapter title, link targets and table shapes stay identical. After editing a Chinese chapter run `python scripts/check_zh_chapter.py <chapter.md>`; it compares with the committed version and must end with `RESULT: OK`.

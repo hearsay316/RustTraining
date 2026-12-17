@@ -1,16 +1,18 @@
 # mdbook build output
 **/book/
+**/book-zh/
 .idea
 # xtask output
 site/
 docs/
+dist/
 target/
+# staging directories, left behind when a build is interrupted
+.mdbook-zh-work/
+.epub-work/
 
 # Zone.Identifier files (Windows/WSL artifact)
 *:Zone.Identifier
-.epub_zh_build
-.epub_en_build
-.epub_zh_tmp
 
 # local secrets (vision MCP)
 .env

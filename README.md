@@ -67,7 +67,7 @@ Pick the book that matches your background. Books are grouped by complexity so y
 | [**Rust for C# Programmers**](https://microsoft.github.io/RustTraining/csharp-book/) | 🟢 Bridge / 桥接 | Swift / C# / Java → ownership & type system<br>Swift / C# / Java → 所有权与类型系统 |
 | [**Rust for Python Programmers**](https://microsoft.github.io/RustTraining/python-book/) | 🟢 Bridge / 桥接 | Dynamic → static typing, GIL-free concurrency<br>动态类型 → 静态类型、无 GIL 并发 |
 | [**Async Rust**](https://microsoft.github.io/RustTraining/async-book/) / [中文](https://microsoft.github.io/RustTraining/async-book/zh/) | 🔵 Deep Dive / 深入探索 | Tokio, streams, cancellation safety<br>Tokio、流、取消安全 |
-| [**Rust Patterns**](https://microsoft.github.io/RustTraining/rust-patterns-book/) | 🟡 Advanced / 高级 | Pin, allocators, lock-free structures, unsafe<br>Pin、分配器、无锁结构、unsafe |
+| [**Rust Patterns**](https://microsoft.github.io/RustTraining/rust-patterns-book/) / [中文](https://microsoft.github.io/RustTraining/rust-patterns-book/zh/) | 🟡 Advanced / 高级 | Pin, allocators, lock-free structures, unsafe<br>Pin、分配器、无锁结构、unsafe |
 | [**Type-Driven Correctness**](https://microsoft.github.io/RustTraining/type-driven-correctness-book/) | 🟣 Expert / 专家 | Type-state, phantom types, capability tokens<br>类型状态、幻影类型、能力令牌 |
 | [**Rust Engineering Practices**](https://microsoft.github.io/RustTraining/engineering-book/) | 🟤 Practices / 实践 | Build scripts, cross-compilation, CI/CD, Miri<br>构建脚本、交叉编译、CI/CD、Miri |
 
@@ -82,9 +82,11 @@ Each book has 15–16 chapters with Mermaid diagrams, editable Rust playgrounds,
 > ```
 > git clone https://github.com/microsoft/RustTraining.git
 > cd RustTraining
-> cargo install mdbook mdbook-mermaid
-> cargo xtask serve    # http://localhost:3000
+> cargo install mdbook@0.5.3 mdbook-mermaid@0.17.0 mdbook-epub@0.5.3
+> cargo xtask serve --open    # http://localhost:3000, rebuilt when a book changes
 > ```
+>
+> **中文版：** 不用记命令，直接双击 `scripts\preview.cmd`（预览）或 `scripts\pack-zh.cmd`（打包 EPUB + PDF）。详见下方"维护者指南"里的 **Chinese editions / 中文版** 一节。
 
 ---
 
@@ -99,8 +101,14 @@ Install [Rust via **rustup**](https://rustup.rs/) if you haven't already, then:
 如果尚未安装，请先通过 [**rustup** 安装 Rust](https://rustup.rs/)，然后执行：
 
 ```bash
-cargo install mdbook@0.4.52 mdbook-mermaid@0.14.0
+cargo install mdbook@0.5.3 mdbook-mermaid@0.17.0 mdbook-epub@0.5.3
 ```
+
+`mdbook-epub` must match the installed `mdbook` version, so the three are pinned to a set that works together.  
+`mdbook-epub` 需要与 `mdbook` 的版本配套，所以三个工具固定为一组经过验证的版本。
+
+Packaging PDF also needs Chrome, Edge or Chromium; set `PDF_BROWSER` if none of them is in its usual place.  
+打包 PDF 还需要 Chrome、Edge 或 Chromium 浏览器；如果它们不在默认位置，用环境变量 `PDF_BROWSER` 指定路径。
 
 ### Clone the repo / 克隆仓库
 
@@ -113,10 +121,17 @@ cd RustTraining
 
 ```bash
 cargo xtask build               # Build all books into site/ (local preview) / 将所有书籍构建到 site/（本地预览）
-cargo xtask serve               # Build and serve at http://localhost:3000 / 构建并在 http://localhost:3000 提供服务
+cargo xtask serve               # Build, serve at http://localhost:3000, rebuild on change / 构建并在 http://localhost:3000 提供服务，改动后自动重建
+cargo xtask serve --open        # Same, and open the browser / 同上，并自动打开浏览器
 cargo xtask deploy              # Build all books into docs/ (for GitHub Pages) / 将所有书籍构建到 docs/（用于 GitHub Pages）
-cargo xtask clean               # Remove site/ and docs/ / 删除 site/ 和 docs/
+cargo xtask pack                # Package every book as EPUB + PDF into dist/ / 把所有书打包成 EPUB + PDF，输出到 dist/
+cargo xtask pack --zh           # Same, Chinese editions only / 同上，只打包中文版
+cargo xtask pdf --from docs     # PDF only, printed from an existing HTML build / 只打印 PDF，使用已有的网页构建
+cargo xtask clean               # Remove site/, docs/ and dist/ / 删除 site/、docs/ 和 dist/
 ```
+
+`cargo xtask` (no arguments) prints this list in Chinese.  
+直接运行 `cargo xtask`（不带参数）可以用中文查看这份命令列表。
 
 To build or serve a single book:  
 构建或运行单本书：
@@ -125,10 +140,43 @@ To build or serve a single book:
 cd c-cpp-book && mdbook serve --open    # http://localhost:3000
 ```
 
+### Chinese editions / 中文版
+
+Two books have a Chinese edition: `async-book/src-zh/` and `rust-patterns-book/src-zh/`. `cargo xtask build` and `serve` build both editions of these books; the landing page and the in-page language switcher link them together.  
+两本书有中文版：`async-book/src-zh/` 和 `rust-patterns-book/src-zh/`。`cargo xtask build` 和 `serve` 会同时构建这两本书的中英文两版，首页和页面内的语言切换按钮会把它们连起来。
+
+No commands to remember — just double-click a script:  
+不用记命令，直接双击脚本：
+
+| To do / 要做什么 | Windows | macOS / Linux |
+|------|---------|---------------|
+| Preview in the browser; rebuilds when a book changes<br>在浏览器中预览；改动文档后自动重建 | `scripts\preview.cmd` | `scripts/preview.sh` |
+| Package the Chinese editions (EPUB + PDF) into `dist/`<br>把中文版打包成 EPUB + PDF，输出到 `dist/` | `scripts\pack-zh.cmd` | `scripts/pack-zh.sh` |
+| Package every book, English and Chinese (EPUB + PDF)<br>把全部书籍（中英文）打包成 EPUB + PDF | `scripts\pack-all.cmd` | `scripts/pack-all.sh` |
+
+Packaging renders Mermaid diagrams through the online [mermaid.ink](https://mermaid.ink) service, so it needs internet access; PDFs are printed from the built web pages with a headless browser. Chinese files carry a `-zh` suffix, for example `async-book-zh.pdf`.  
+打包时，流程图会通过在线服务 [mermaid.ink](https://mermaid.ink) 渲染成图片，因此需要联网；PDF 是用无头浏览器从构建好的网页打印出来的。中文版的文件名带 `-zh`，例如 `async-book-zh.pdf`。
+
+The Chinese editions are written for beginners (an everyday analogy first, every term explained on first use). The rules are in [ZH-TRANSLATION-STYLE.md](ZH-TRANSLATION-STYLE.md); after editing a chapter, `python scripts/check_zh_chapter.py <chapter.md>` confirms that code, diagrams and links are untouched.  
+中文版面向零基础的读者编写（先打比方，术语第一次出现就解释）。改写规范见 [ZH-TRANSLATION-STYLE.md](ZH-TRANSLATION-STYLE.md)；改完一章后运行 `python scripts/check_zh_chapter.py <章节路径>`，确认代码、流程图和链接没有被碰坏。
+
 ### Deployment / 部署
 
-The site auto-deploys to GitHub Pages on push to `main` via `.github/workflows/pages.yml`. No manual steps needed.  
-站点会在推送到 `main` 后，通过 `.github/workflows/pages.yml` 自动部署到 GitHub Pages，无需手动操作。
+Two workflows publish the books when changes are pushed to `main` or `feat/toCN`:  
+有两个自动流程，在改动推送到 `main` 或 `feat/toCN` 时发布书籍：
+
+- **Web site** — `.github/workflows/pages.yml` deploys the site to GitHub Pages, and the landing page links to the packaged files.  
+  **网页** — `.github/workflows/pages.yml` 把站点发布到 GitHub Pages，首页上有电子书的下载链接。
+- **EPUB and PDF** — `.github/workflows/books.yml` rebuilds every book and replaces the files attached to the `books-latest` release, so these addresses always serve the newest build:  
+  **EPUB 和 PDF** — `.github/workflows/books.yml` 重新打包所有书，并替换 `books-latest` 这个 Release 里的文件，所以下面的地址永远是最新版：
+
+  ```
+  https://github.com/<owner>/<repo>/releases/download/books-latest/<slug>.pdf
+  https://github.com/<owner>/<repo>/releases/download/books-latest/<slug>-zh.epub
+  ```
+
+On a fork, enable Actions under the **Actions** tab and set **Settings → Pages → Source** to "GitHub Actions" once.  
+在自己 fork 的仓库里，需要先做一次设置：在 **Actions** 标签页启用 Actions，并在 **Settings → Pages → Source** 里选择 "GitHub Actions"。
 
 </details>
 

@@ -1,11 +1,18 @@
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitCode};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
+
+/// Every command reports failures through this instead of calling `exit`, so the
+/// console code page set by [`console::use_utf8`] is always restored.
+type Step = Result<(), String>;
 
 /// (slug, title, description, category)
 const BOOKS: &[(&str, &str, &str, &str)] = &[
@@ -60,80 +67,194 @@ fn project_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn main() {
+fn main() -> ExitCode {
+    let _console = console::use_utf8();
+
     let args: Vec<String> = env::args().skip(1).collect();
-    match args.first().map(|s| s.as_str()) {
+    let step = match args.first().map(|s| s.as_str()) {
         Some("build") => cmd_build(),
-        Some("serve") => {
-            cmd_build();
-            cmd_serve();
-        }
+        Some("serve") => parse_serve_args(&args[1..]).and_then(|options| {
+            cmd_build()?;
+            cmd_serve(options)
+        }),
         Some("deploy") => cmd_deploy(),
-        Some("epub") => cmd_epub(&args[1..]),
+        Some("epub") => cmd_pack(&args[1..], &[Format::Epub]),
+        Some("pdf") => cmd_pack(&args[1..], &[Format::Pdf]),
+        Some("pack") => cmd_pack(&args[1..], &[Format::Epub, Format::Pdf]),
         Some("clean") => cmd_clean(),
-        Some("--help" | "-h" | "help") | None => print_usage(0),
+        Some("--help" | "-h" | "help") | None => {
+            print_usage(&mut std::io::stdout());
+            return ExitCode::SUCCESS;
+        }
         Some(other) => {
-            eprintln!("Unknown command: {other}\n");
-            print_usage(1);
+            eprintln!("未知命令：{other}\n");
+            print_usage(&mut std::io::stderr());
+            return ExitCode::FAILURE;
+        }
+    };
+
+    match step {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("\n✗ {message}");
+            ExitCode::FAILURE
         }
     }
 }
 
-fn print_usage(code: i32) {
-    let stream: &mut dyn Write = if code == 0 {
-        &mut std::io::stdout()
-    } else {
-        &mut std::io::stderr()
-    };
+fn print_usage(stream: &mut dyn Write) {
     let _ = writeln!(
         stream,
         "\
-Usage: cargo xtask <COMMAND>
+用法：cargo xtask <命令>
 
-Commands:
-  build    Build all books into site/ (for local preview)
-  serve    Build and serve at http://localhost:3000
-  deploy   Build all books into docs/ (for GitHub Pages)
-  epub     Build EPUB files (all or specific book)
-  clean    Remove site/ and docs/ directories
+最常用的几条：
+  serve   [--open]        启动本地预览 http://localhost:3000（改了文档会自动重新构建）
+                            --open      自动打开浏览器
+                            --port N    3000 端口被占用时换一个端口
+  build                   把所有书构建成网页 → site/
+  pack    [--zh] [--open] 打包 EPUB + PDF 电子书 → dist/
+                            --zh        只打包中文版
+                            --open      打包完自动打开 dist/ 文件夹
+                            <书名>      只打包某一本书，例如 async-book
+  epub    [同上]          只打包 EPUB → dist/
+  pdf     [同上] [--from 目录]  只打包 PDF → dist/（--from：用已有的网页构建，不再重新构建）
 
-epub usage:
-  cargo xtask epub            Build EPUB for all books (EN + ZH if available)
-  cargo xtask epub <slug>     Build EPUB for a specific book (e.g. async-book)
-  cargo xtask epub --zh       Build EPUB only for Chinese versions"
+其他命令：
+  deploy                  构建到 docs/（发布到 GitHub Pages 用）
+  clean                   删除 site/、docs/、dist/
+
+不想记命令？直接双击 scripts/ 目录里的脚本：
+  scripts/preview.cmd     一键预览（Windows）            scripts/preview.sh    （macOS / Linux）
+  scripts/pack-zh.cmd     一键打包中文电子书（Windows）    scripts/pack-zh.sh    （macOS / Linux）
+  scripts/pack-all.cmd    一键打包全部电子书（Windows）    scripts/pack-all.sh   （macOS / Linux）
+
+第一次使用需要安装工具（只需一次）：
+  cargo install mdbook mdbook-mermaid mdbook-epub
+打包 PDF 还需要一个浏览器（Chrome、Edge 或 Chromium）。"
     );
-    std::process::exit(code);
+}
+
+// ── console ──────────────────────────────────────────────────────────
+
+/// User-facing messages are Chinese, so make sure Windows consoles decode them.
+mod console {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    const CP_UTF8: u32 = 65001;
+
+    /// Code page that was active before we switched to UTF-8 (0 = nothing to restore).
+    static PREVIOUS: AtomicU32 = AtomicU32::new(0);
+
+    /// Switch the console to UTF-8; the previous code page is restored when the
+    /// returned guard is dropped, or when [`restore`] is called.
+    pub fn use_utf8() -> Guard {
+        if let Some(previous) = current_code_page() {
+            PREVIOUS.store(previous, Ordering::SeqCst);
+            set_code_page(CP_UTF8);
+        }
+        Guard
+    }
+
+    /// Undo [`use_utf8`]; needed before `process::exit`, which skips destructors.
+    pub fn restore() {
+        let previous = PREVIOUS.swap(0, Ordering::SeqCst);
+        if previous != 0 {
+            set_code_page(previous);
+        }
+    }
+
+    pub struct Guard;
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            restore();
+        }
+    }
+
+    /// `None` when there is no console or it already uses UTF-8.
+    #[cfg(windows)]
+    fn current_code_page() -> Option<u32> {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetConsoleOutputCP() -> u32;
+        }
+        // SAFETY: only reads the console's output code page; fails without a console.
+        let previous = unsafe { GetConsoleOutputCP() };
+        (previous != 0 && previous != CP_UTF8).then_some(previous)
+    }
+
+    #[cfg(not(windows))]
+    fn current_code_page() -> Option<u32> {
+        None
+    }
+
+    #[cfg(windows)]
+    fn set_code_page(code_page: u32) {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn SetConsoleOutputCP(code_page_id: u32) -> i32;
+        }
+        // SAFETY: only writes the console's output code page.
+        unsafe { SetConsoleOutputCP(code_page) };
+    }
+
+    #[cfg(not(windows))]
+    fn set_code_page(_code_page: u32) {}
+}
+
+/// Hand a URL to the default browser, or a folder path to the file manager.
+fn open_in_system(target: &str) {
+    let program = if cfg!(windows) {
+        "cmd"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let mut command = Command::new(program);
+    if cfg!(windows) {
+        // `start` treats a first quoted argument as the window title, hence the empty "".
+        command.args(["/C", "start", "", target]);
+    } else {
+        command.arg(target);
+    }
+    // Windows reports a non-zero exit code even when it opened the target, so the
+    // status carries no information.
+    let _ = command.status();
 }
 
 // ── build ────────────────────────────────────────────────────────────
 
-fn cmd_build() {
-    if !check_mdbook() {
-        eprintln!("Error: 'mdbook' not found in PATH. Please install it: https://rust-lang.github.io/mdbook/guide/installation.html");
-        std::process::exit(1);
-    }
+fn cmd_build() -> Step {
+    require_tool("mdbook", "cargo install mdbook mdbook-mermaid")?;
     build_to("site");
+    Ok(())
 }
 
-fn cmd_deploy() {
-    if !check_mdbook() {
-        eprintln!("Error: 'mdbook' not found in PATH.");
-        std::process::exit(1);
-    }
+fn cmd_deploy() -> Step {
+    require_tool("mdbook", "cargo install mdbook mdbook-mermaid")?;
     build_to("docs");
     println!(
-        "\nTo publish, commit docs/ and enable GitHub Pages → \"Deploy from a branch\" → /docs."
+        "\n要发布到 GitHub Pages：提交 docs/ 目录，然后在仓库设置里选择 \"Deploy from a branch\" → /docs。"
     );
+    Ok(())
 }
 
-fn check_mdbook() -> bool {
-    Command::new("mdbook")
+/// Fail with an install hint when a build tool is missing from PATH.
+fn require_tool(tool: &str, install: &str) -> Step {
+    let found = Command::new(tool)
         .arg("--version")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
         .map(|s| s.success())
-        .unwrap_or(false)
+        .unwrap_or(false);
+    if found {
+        Ok(())
+    } else {
+        Err(format!("找不到 {tool}。请先安装（只需一次）：{install}"))
+    }
 }
 
 fn build_to(dir_name: &str) {
@@ -145,134 +266,168 @@ fn build_to(dir_name: &str) {
     }
     fs::create_dir_all(&out).expect("failed to create output dir");
 
-    println!("Building unified site into {dir_name}/\n");
+    println!("正在构建所有书籍 → {dir_name}/\n");
 
     let mut ok = 0u32;
     for &(slug, _, _, _) in BOOKS {
-        let book_dir = root.join(slug);
-        if !book_dir.is_dir() {
-            eprintln!("  ✗ {slug}/ not found, skipping");
+        if !root.join(slug).is_dir() {
+            eprintln!("  ✗ 找不到 {slug}/ 目录，已跳过");
             continue;
         }
-        let dest = out.join(slug);
-        let status = if slug == "async-book" {
-            build_async_book(&book_dir, &dest)
-        } else if slug == "rust-patterns-book" {
-            build_rust_patterns_book(&book_dir, &dest)
-        } else {
-            Command::new("mdbook")
-                .args(["build", "--dest-dir"])
-                .arg(&dest)
-                .current_dir(&book_dir)
-                .status()
-                .expect("failed to run mdbook — is it installed?")
-                .success()
-        };
-
-        if status {
-            println!("  ✓ {slug}");
+        if build_book(&root, slug, &out.join(slug)) {
             ok += 1;
-        } else {
-            eprintln!("  ✗ {slug} FAILED");
         }
     }
-    println!("\n  {ok}/{} books built", BOOKS.len());
+    println!("\n  {ok}/{} 本书构建完成", BOOKS.len());
 
     write_landing_page(&out);
 
     // Prevent GitHub Pages from processing the output with Jekyll
     fs::write(out.join(".nojekyll"), "").expect("failed to create .nojekyll");
-    println!("\nDone! Output in {dir_name}/");
+    println!("\n完成！输出在 {dir_name}/");
 }
 
-fn build_async_book(book_dir: &Path, dest: &Path) -> bool {
-    let en_ok = Command::new("mdbook")
+/// Build one book (English, plus Chinese when available) into `dest`.
+fn build_book(root: &Path, slug: &str, dest: &Path) -> bool {
+    let book_dir = root.join(slug);
+    let status = match zh_book(slug) {
+        Some(zh) => build_bilingual_book(slug, &book_dir, dest, zh.assets),
+        None => mdbook_build(&book_dir, dest),
+    };
+
+    if status {
+        println!(
+            "  ✓ {slug}{}",
+            if zh_book(slug).is_some() {
+                "（英文 + 中文）"
+            } else {
+                ""
+            }
+        );
+    } else {
+        eprintln!("  ✗ {slug} 构建失败");
+    }
+    status
+}
+
+fn mdbook_build(book_dir: impl AsRef<Path>, dest: &Path) -> bool {
+    Command::new("mdbook")
         .args(["build", "--dest-dir"])
         .arg(dest)
         .current_dir(book_dir)
         .status()
         .expect("failed to run mdbook — is it installed?")
-        .success();
+        .success()
+}
 
-    if !en_ok {
+/// Build the English edition, then the Chinese edition of a translated book.
+/// mdbook only ever reads `book.toml`, so the Chinese sources are staged in a
+/// temporary work directory with `book-zh.toml` copied over as `book.toml`.
+fn build_bilingual_book(slug: &str, book_dir: &Path, dest: &Path, assets: &[&str]) -> bool {
+    if !mdbook_build(book_dir, dest) {
         return false;
     }
 
     let zh_work = book_dir.join(".mdbook-zh-work");
     if zh_work.exists() {
-        fs::remove_dir_all(&zh_work).expect("failed to clean async zh work dir");
+        fs::remove_dir_all(&zh_work).expect("failed to clean zh work dir");
     }
-    fs::create_dir_all(&zh_work).expect("failed to create async zh work dir");
+    fs::create_dir_all(&zh_work).expect("failed to create zh work dir");
 
     copy_dir_all(&book_dir.join("src-zh"), &zh_work.join("src-zh"))
-        .expect("failed to copy async zh source");
-    for file in [
-        "book-zh.toml",
-        "mermaid.min.js",
-        "mermaid-init.js",
-        "language-switcher.css",
-        "language-switcher.js",
-    ] {
-        let target = if file == "book-zh.toml" {
-            zh_work.join("book.toml")
-        } else {
-            zh_work.join(file)
-        };
-        fs::copy(book_dir.join(file), target).expect("failed to copy async zh asset");
-    }
+        .expect("failed to copy zh source");
 
-    let zh_ok = Command::new("mdbook")
-        .args(["build", "--dest-dir"])
-        .arg(dest.join("zh"))
-        .current_dir(&zh_work)
-        .status()
-        .expect("failed to run mdbook — is it installed?")
-        .success();
+    for file in assets {
+        fs::copy(book_dir.join(file), zh_work.join(file)).expect("failed to copy zh asset");
+    }
+    fs::copy(book_dir.join("book-zh.toml"), zh_work.join("book.toml"))
+        .expect("failed to copy zh config");
+
+    let zh_ok = mdbook_build(&zh_work, &dest.join("zh"));
 
     let _ = fs::remove_dir_all(&zh_work);
+    if !zh_ok {
+        eprintln!("  ✗ {slug} 中文版构建失败");
+    }
     zh_ok
 }
 
-fn build_rust_patterns_book(book_dir: &Path, dest: &Path) -> bool {
-    let en_ok = Command::new("mdbook")
-        .args(["build", "--dest-dir"])
-        .arg(dest)
-        .current_dir(book_dir)
-        .status()
-        .expect("failed to run mdbook — is it installed?")
-        .success();
+/// Poll the book sources and rebuild whichever book changed, so `serve` shows
+/// edits without being restarted.
+fn watch_sources(root: PathBuf) {
+    thread::spawn(move || {
+        let mut previous = source_snapshot(&root);
+        loop {
+            thread::sleep(Duration::from_secs(2));
 
-    if !en_ok {
-        return false;
-    }
+            let current = source_snapshot(&root);
+            let changed: Vec<&str> = BOOKS
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| current[*i] != previous[*i])
+                .map(|(_, (slug, ..))| *slug)
+                .collect();
+            previous = current;
 
-    let zh_work = book_dir.join(".mdbook-zh-work");
-    if zh_work.exists() {
-        fs::remove_dir_all(&zh_work).expect("failed to clean rust-patterns zh work dir");
-    }
-    fs::create_dir_all(&zh_work).expect("failed to create rust-patterns zh work dir");
+            for slug in changed {
+                println!("\n检测到 {slug} 有改动，正在重新构建 …");
+                // A panic must not take the watcher down silently.
+                let ok = catch_unwind(AssertUnwindSafe(|| {
+                    build_book(&root, slug, &root.join("site").join(slug))
+                }))
+                .unwrap_or(false);
+                if ok {
+                    println!("  重新构建完成，刷新浏览器即可看到");
+                } else {
+                    eprintln!("  ✗ 构建失败：修好文档并保存后会自动重试");
+                }
+            }
+        }
+    });
+}
 
-    copy_dir_all(&book_dir.join("src-zh"), &zh_work.join("src-zh"))
-        .expect("failed to copy rust-patterns zh source");
-    for file in ["book-zh.toml", "mermaid.min.js", "mermaid-init.js"] {
-        let target = if file == "book-zh.toml" {
-            zh_work.join("book.toml")
+/// Modification time of every watched file of each book, in `BOOKS` order.
+fn source_snapshot(root: &Path) -> Vec<BTreeMap<PathBuf, Option<SystemTime>>> {
+    BOOKS
+        .iter()
+        .map(|&(slug, ..)| {
+            let book_dir = root.join(slug);
+            let mut files = BTreeMap::new();
+            let mut record = |path: PathBuf| {
+                let mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
+                files.insert(path, mtime);
+            };
+
+            for dir in ["src", "src-zh"] {
+                collect_files(&book_dir.join(dir), &mut record);
+            }
+            // Config and assets referenced from book.toml live in the book root.
+            if let Ok(entries) = fs::read_dir(&book_dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    let ext = path.extension().and_then(|e| e.to_str());
+                    if matches!(ext, Some("toml" | "css" | "js")) {
+                        record(path);
+                    }
+                }
+            }
+            files
+        })
+        .collect()
+}
+
+fn collect_files(dir: &Path, record: &mut impl FnMut(PathBuf)) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_files(&path, record);
         } else {
-            zh_work.join(file)
-        };
-        fs::copy(book_dir.join(file), target).expect("failed to copy rust-patterns zh asset");
+            record(path);
+        }
     }
-
-    let zh_ok = Command::new("mdbook")
-        .args(["build", "--dest-dir"])
-        .arg(dest.join("zh"))
-        .current_dir(&zh_work)
-        .status()
-        .expect("failed to run mdbook — is it installed?")
-        .success();
-
-    let _ = fs::remove_dir_all(&zh_work);
-    zh_ok
 }
 
 fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -301,25 +456,57 @@ fn category_label(cat: &str) -> &str {
     }
 }
 
+/// Links to a book's packaged files, when `BOOKS_RELEASE_URL` says where they
+/// are published (the release workflow sets it for the deployed site).
+fn download_links(slug: &str, release: Option<&str>) -> String {
+    let Some(base) = release else {
+        return String::new();
+    };
+    let mut links = format!(
+        r#"<p class="downloads">下载 / Download：<a href="{base}/{slug}.epub">EPUB</a> · <a href="{base}/{slug}.pdf">PDF</a>"#
+    );
+    if zh_book(slug).is_some() {
+        links.push_str(&format!(
+            r#" ｜ 中文版：<a href="{base}/{slug}-zh.epub">EPUB</a> · <a href="{base}/{slug}-zh.pdf">PDF</a>"#
+        ));
+    }
+    links.push_str("</p>");
+    links
+}
+
 fn write_landing_page(site: &Path) {
+    let release = env::var("BOOKS_RELEASE_URL").ok();
     let cards: String = BOOKS
         .iter()
         .map(|&(slug, title, desc, cat)| {
             let label = category_label(cat);
+            let downloads = download_links(slug, release.as_deref());
+            let header = format!(
+                r#"<h2>{title} <span class="label">{label}</span></h2>
+      <p>{desc}</p>"#
+            );
             if slug == "async-book" || slug == "rust-patterns-book" {
                 format!(
                     r#"    <div class="card cat-{cat}">
-      <h2>{title} <span class="label">{label}</span></h2>
-      <p>{desc}</p>
+      {header}
       <p class="links"><a href="{slug}/">English</a><a href="{slug}/zh/">中文</a></p>
+      {downloads}
     </div>"#
+                )
+            } else if downloads.is_empty() {
+                // Without packaged files the whole card stays a single link.
+                format!(
+                    r#"    <a class="card cat-{cat}" href="{slug}/">
+      {header}
+    </a>"#
                 )
             } else {
                 format!(
-                    r#"    <a class="card cat-{cat}" href="{slug}/">
-      <h2>{title} <span class="label">{label}</span></h2>
-      <p>{desc}</p>
-    </a>"#
+                    r#"    <div class="card cat-{cat}">
+      {header}
+      <p class="links"><a href="{slug}/">Read / 阅读</a></p>
+      {downloads}
+    </div>"#
                 )
             }
         })
@@ -401,6 +588,9 @@ fn write_landing_page(site: &Path) {
     .card .links {{ display: flex; gap: 0.75rem; margin-top: 0.9rem; }}
     .card .links a {{ color: var(--accent); font-weight: 600; text-decoration: none; }}
     .card .links a:hover {{ text-decoration: underline; }}
+    .card .downloads {{ color: var(--muted); font-size: 0.85rem; margin-top: 0.6rem; }}
+    .card .downloads a {{ color: var(--accent); text-decoration: none; }}
+    .card .downloads a:hover {{ text-decoration: underline; }}
 
     /* Category colours */
     .cat-bridge     {{ --stripe: var(--clr-bridge); }}
@@ -539,57 +729,116 @@ fn percent_decode_path(input: &str) -> String {
 
 // ── serve ────────────────────────────────────────────────────────────
 
-fn cmd_serve() {
+/// Options of the `serve` command: open the browser, and the port to listen on.
+struct ServeOptions {
+    open: bool,
+    port: u16,
+}
+
+/// Validate `serve` arguments before anything is built.
+fn parse_serve_args(args: &[String]) -> Result<ServeOptions, String> {
+    let mut options = ServeOptions {
+        open: false,
+        port: 3000,
+    };
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--open" => options.open = true,
+            "--port" => {
+                options.port = args
+                    .next()
+                    .and_then(|value| value.parse().ok())
+                    .ok_or("--port 后面要跟一个端口号，例如：cargo xtask serve --port 3001")?;
+            }
+            other => return Err(format!("不认识的参数：{other}")),
+        }
+    }
+    Ok(options)
+}
+
+fn cmd_serve(options: ServeOptions) -> Step {
+    let ServeOptions { open, port } = options;
+
     let site = project_root().join("site");
-    let site_canon = fs::canonicalize(&site).expect(
-        "site/ not found — run `cargo xtask build` first (e.g. `cargo xtask serve` runs build automatically)",
-    );
-    let addr = "127.0.0.1:3000";
-    let listener = TcpListener::bind(addr).expect("failed to bind port 3000");
+    let site_canon = fs::canonicalize(&site)
+        .map_err(|_| "找不到 site/ 目录，请先运行：cargo xtask build".to_string())?;
+    let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|_| {
+        format!(
+            "端口 {port} 被占用了。也许已经开着一个预览窗口，直接在浏览器访问 http://localhost:{port}/ 即可；\
+             或者换一个端口：cargo xtask serve --port {}",
+            port.saturating_add(1)
+        )
+    })?;
 
     // Handle Ctrl+C gracefully so cargo doesn't report an error
     ctrlc_exit();
 
-    println!("\nServing at http://localhost:3000  (Ctrl+C to stop)");
+    let base = format!("http://localhost:{port}");
+    println!("\n预览已启动：{base}/");
+    for book in ZH_BOOKS {
+        println!("  {}（中文版）：{base}/{}/zh/", book.title, book.slug);
+    }
+    println!("改动任意文档后会自动重新构建，刷新浏览器即可看到。按 Ctrl+C 或关闭窗口即可停止。");
+
+    if open {
+        open_in_system(&format!("{base}/"));
+    }
+    watch_sources(project_root());
 
     for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
-        let mut buf = [0u8; 4096];
-        let n = stream.read(&mut buf).unwrap_or(0);
-        let request = String::from_utf8_lossy(&buf[..n]);
+        let Ok(stream) = stream else { continue };
+        let site_canon = site_canon.clone();
+        thread::spawn(move || handle_connection(stream, &site_canon));
+    }
 
-        let path = request
-            .lines()
-            .next()
-            .and_then(|line| line.split_whitespace().nth(1))
-            .unwrap_or("/");
+    Ok(())
+}
 
-        match resolve_site_file(&site_canon, path) {
-            ResolveResult::File(file_path) => {
-                let body = fs::read(&file_path).unwrap_or_default();
-                let mime = guess_mime(&file_path);
-                let header = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n\r\n",
-                    body.len()
-                );
-                let _ = stream.write_all(header.as_bytes());
-                let _ = stream.write_all(&body);
-            }
-            ResolveResult::Redirect(new_path) => {
-                let header = format!(
-                    "HTTP/1.1 301 Moved Permanently\r\nLocation: {new_path}\r\nContent-Length: 0\r\n\r\n"
-                );
-                let _ = stream.write_all(header.as_bytes());
-            }
-            ResolveResult::NotFound => {
-                let body = b"404 Not Found";
-                let header = format!(
-                    "HTTP/1.1 404 Not Found\r\nContent-Length: {}\r\n\r\n",
-                    body.len()
-                );
-                let _ = stream.write_all(header.as_bytes());
-                let _ = stream.write_all(body);
-            }
+/// Answer a single HTTP request on `stream`, then close the connection.
+fn handle_connection(mut stream: TcpStream, site_canon: &Path) {
+    // Browsers keep spare connections open without ever sending a request.
+    // Waiting on one of those must not block the other connections, so every
+    // connection is served on its own thread and gives up reading after a while.
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let mut buf = [0u8; 4096];
+    let n = stream.read(&mut buf).unwrap_or(0);
+    if n == 0 {
+        return;
+    }
+    let request = String::from_utf8_lossy(&buf[..n]);
+
+    let path = request
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .unwrap_or("/");
+
+    match resolve_site_file(site_canon, path) {
+        ResolveResult::File(file_path) => {
+            let body = fs::read(&file_path).unwrap_or_default();
+            let mime = guess_mime(&file_path);
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(&body);
+        }
+        ResolveResult::Redirect(new_path) => {
+            let header = format!(
+                "HTTP/1.1 301 Moved Permanently\r\nLocation: {new_path}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all(header.as_bytes());
+        }
+        ResolveResult::NotFound => {
+            let body = b"404 Not Found";
+            let header = format!(
+                "HTTP/1.1 404 Not Found\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(body);
         }
     }
 }
@@ -598,6 +847,7 @@ fn cmd_serve() {
 /// letting the OS terminate with STATUS_CONTROL_C_EXIT.
 fn ctrlc_exit() {
     ctrlc::set_handler(move || {
+        console::restore();
         std::process::exit(0);
     })
     .expect("Error setting Ctrl-C handler");
@@ -689,100 +939,345 @@ h3 { font-size: 1.25em; }
 h4 { font-size: 1.1em; }
 "#;
 
-/// Books that have Chinese translations (slug → zh title)
-const ZH_BOOKS: &[(&str, &str)] = &[
-    ("async-book", "Async Rust：从 Future 到生产实践"),
-    ("rust-patterns-book", "Rust 模式与工程实践"),
-];
-
-/// Check if a book has a Chinese version
-fn has_zh(slug: &str) -> bool {
-    ZH_BOOKS.iter().any(|(s, _)| *s == slug)
+/// Books that have a Chinese edition in `src-zh/`.
+struct ZhBook {
+    slug: &'static str,
+    /// Title of the Chinese edition (also used as the EPUB title).
+    title: &'static str,
+    /// Files besides `book-zh.toml` that the Chinese edition shares with the English one.
+    assets: &'static [&'static str],
 }
 
-fn cmd_epub(args: &[String]) {
-    if !check_mdbook() {
-        eprintln!("Error: 'mdbook' not found in PATH.");
-        std::process::exit(1);
+const ZH_BOOKS: &[ZhBook] = &[
+    ZhBook {
+        slug: "async-book",
+        title: "Async Rust：从 Future 到生产实践",
+        assets: &[
+            "mermaid.min.js",
+            "mermaid-init.js",
+            "language-switcher.css",
+            "language-switcher.js",
+        ],
+    },
+    ZhBook {
+        slug: "rust-patterns-book",
+        title: "Rust 模式与工程实践",
+        assets: &["mermaid.min.js", "mermaid-init.js"],
+    },
+];
+
+fn zh_book(slug: &str) -> Option<&'static ZhBook> {
+    ZH_BOOKS.iter().find(|book| book.slug == slug)
+}
+
+/// Every packaged format (EPUB, PDF) is written to this directory.
+const DIST_DIR: &str = "dist";
+
+#[derive(Clone, Copy)]
+enum Format {
+    Epub,
+    Pdf,
+}
+
+/// One file to produce: which book, the title to show, and whether it is the Chinese edition.
+struct Edition {
+    slug: &'static str,
+    title: &'static str,
+    zh: bool,
+}
+
+impl Edition {
+    /// `async-book`, `async-book-zh`, ...
+    fn file_stem(&self) -> String {
+        if self.zh {
+            format!("{}-zh", self.slug)
+        } else {
+            self.slug.to_string()
+        }
+    }
+
+    fn label(&self) -> String {
+        let edition = if self.zh { "中文版" } else { "英文版" };
+        format!("{}（{edition}）", self.title)
+    }
+}
+
+/// Arguments shared by `epub`, `pdf` and `pack`.
+struct PackOptions<'a> {
+    only_zh: bool,
+    open: bool,
+    single_slug: Option<&'a str>,
+    /// An existing HTML build to print from, instead of building the site again.
+    html_dir: Option<String>,
+}
+
+impl<'a> PackOptions<'a> {
+    fn parse(args: &'a [String]) -> Result<Self, String> {
+        let mut options = PackOptions {
+            only_zh: false,
+            open: false,
+            single_slug: None,
+            html_dir: None,
+        };
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--zh" => options.only_zh = true,
+                "--open" => options.open = true,
+                "--from" => {
+                    let dir = args
+                        .next()
+                        .ok_or("--from 后面要跟一个目录，例如：cargo xtask pdf --from docs")?;
+                    options.html_dir = Some(dir.clone());
+                }
+                other if other.starts_with("--") => return Err(format!("不认识的参数：{other}")),
+                other => {
+                    if !BOOKS.iter().any(|(s, ..)| *s == other) {
+                        let known: Vec<&str> = BOOKS.iter().map(|(s, ..)| *s).collect();
+                        return Err(format!("没有叫 {other} 的书。可选：{}", known.join("、")));
+                    }
+                    options.single_slug = Some(other);
+                }
+            }
+        }
+        Ok(options)
+    }
+}
+
+/// Package the selected editions in the given formats.
+fn cmd_pack(args: &[String], formats: &[Format]) -> Step {
+    let options = PackOptions::parse(args)?;
+    require_tool("mdbook", "cargo install mdbook mdbook-mermaid")?;
+    if formats.iter().any(|f| matches!(f, Format::Epub)) {
+        require_tool("mdbook-epub", "cargo install mdbook-epub")?;
     }
     let root = project_root();
-    let epub_out = root.join("epub");
+    let dist = root.join(DIST_DIR);
 
-    // Parse args: optional slug or --zh flag
-    let only_zh = args.iter().any(|a| a == "--zh");
-    let single_slug: Option<&str> = args.iter().find_map(|a| {
-        if a.starts_with("--") {
-            None
-        } else {
-            Some(a.as_str())
-        }
-    });
-
-    if epub_out.exists() {
-        let _ = fs::remove_dir_all(&epub_out);
-    }
-    fs::create_dir_all(&epub_out).expect("failed to create epub/ dir");
-
-    println!("Building EPUB files into epub/\n");
-
-    let mut en_ok = 0u32;
-    let mut zh_ok = 0u32;
-    let mut en_fail = 0u32;
-    let mut zh_fail = 0u32;
-
+    let mut editions = Vec::new();
     for &(slug, title, _, _) in BOOKS {
-        // Filter by single slug if specified
-        if let Some(s) = single_slug {
-            if s != slug {
-                continue;
-            }
-        }
-
-        let book_dir = root.join(slug);
-        if !book_dir.is_dir() {
-            eprintln!("  ✗ {slug}/ not found, skipping");
+        if options.single_slug.is_some_and(|s| s != slug) {
             continue;
         }
-
-        // English EPUB
-        if !only_zh {
-            match build_single_epub(&book_dir, slug, title, false, &epub_out) {
-                Ok(f) => {
-                    println!("  ✓ {slug} (EN): {}", f.display());
-                    en_ok += 1;
-                }
-                Err(e) => {
-                    eprintln!("  ✗ {slug} (EN) FAILED: {e}");
-                    en_fail += 1;
-                }
-            }
+        if !root.join(slug).is_dir() {
+            eprintln!("  ✗ 找不到 {slug}/ 目录，已跳过");
+            continue;
         }
-
-        // Chinese EPUB (if available)
-        if has_zh(slug) {
-            let zh_title = ZH_BOOKS
-                .iter()
-                .find(|(s, _)| *s == slug)
-                .map(|(_, t)| *t)
-                .unwrap_or(title);
-            match build_single_epub(&book_dir, slug, zh_title, true, &epub_out) {
-                Ok(f) => {
-                    println!("  ✓ {slug} (ZH): {}", f.display());
-                    zh_ok += 1;
-                }
-                Err(e) => {
-                    eprintln!("  ✗ {slug} (ZH) FAILED: {e}");
-                    zh_fail += 1;
-                }
-            }
+        if !options.only_zh {
+            editions.push(Edition {
+                slug,
+                title,
+                zh: false,
+            });
+        }
+        if let Some(zh) = zh_book(slug) {
+            editions.push(Edition {
+                slug,
+                title: zh.title,
+                zh: true,
+            });
         }
     }
 
-    println!("\n  EN: {en_ok} ok, {en_fail} failed");
-    if zh_ok + zh_fail > 0 {
-        println!("  ZH: {zh_ok} ok, {zh_fail} failed");
+    fs::create_dir_all(&dist).map_err(|e| format!("无法创建 {DIST_DIR}/ 目录：{e}"))?;
+
+    let mut failures = 0u32;
+    for format in formats {
+        match format {
+            Format::Epub => {
+                println!("\n正在打包 EPUB → {DIST_DIR}/");
+                println!("（流程图需要联网渲染成图片，每本大约需要一分钟）\n");
+                for edition in &editions {
+                    match build_single_epub(
+                        &root.join(edition.slug),
+                        edition.slug,
+                        edition.title,
+                        edition.zh,
+                        &dist,
+                    ) {
+                        Ok(f) => println!("  ✓ {}\n      {}", edition.label(), f.display()),
+                        Err(e) => {
+                            eprintln!("  ✗ {} 打包失败：{e}", edition.label());
+                            failures += 1;
+                        }
+                    }
+                }
+            }
+            Format::Pdf => failures += build_pdfs(&options, &editions, &dist),
+        }
     }
-    println!("\nDone! EPUB files in epub/");
+
+    if failures > 0 {
+        return Err(format!("{failures} 个文件打包失败（详见上方日志）"));
+    }
+    println!("\n完成！电子书在：{}", dist.display());
+    if options.open {
+        open_in_system(&dist.display().to_string());
+    }
+    Ok(())
+}
+
+// ── pdf ──────────────────────────────────────────────────────────────
+
+/// Styles for the printed book, appended to mdBook's own print stylesheet.
+const PDF_CSS: &str = r#"
+@page { size: A4; margin: 14mm 12mm 16mm; }
+main { font-size: 15px; line-height: 1.6; }
+main blockquote, main .mermaid, main tr, main li { break-inside: avoid; }
+main pre { break-inside: auto; }
+main pre > code { white-space: pre-wrap; word-break: break-word; }
+main table { font-size: 0.84em; }
+main table th, main table td:first-child { white-space: nowrap; }
+main details { border-left: 3px solid #d0d7de; padding-left: 0.8em; margin: 0.8em 0; }
+main details > summary { font-weight: 600; list-style: none; }
+main details > summary::-webkit-details-marker { display: none; }
+main h2, main h3, main h4 { break-after: avoid; }
+"#;
+
+/// Turn mdBook's `print.html` into a page that prints well as a PDF: every
+/// exercise is expanded and the layout is tightened for A4 pages.
+fn prepare_print_page(html: &str) -> String {
+    let details = regex::Regex::new(r"<details(\s|>)").unwrap();
+    let hint = regex::Regex::new(r"[（(]\s*(点击展开|click to expand)\s*[)）]").unwrap();
+    let html = details.replace_all(html, "<details open$1");
+    let html = hint.replace_all(&html, "");
+    let head = format!("<style>{PDF_CSS}</style></head>");
+    html.replace("</head>", &head)
+}
+
+/// `file://` URL of a local path; spaces and non-ASCII characters are percent-encoded.
+fn file_url(path: &Path) -> String {
+    let mut url = String::from("file:///");
+    for byte in path.to_string_lossy().replace('\\', "/").bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~/".contains(&byte) {
+            url.push(byte as char);
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(url, "%{byte:02X}");
+        }
+    }
+    url
+}
+
+/// A Chromium-based browser that can print headless: `$PDF_BROWSER` if set,
+/// then the usual Chrome / Chromium / Edge locations.
+fn find_headless_browser() -> Option<PathBuf> {
+    if let Ok(path) = env::var("PDF_BROWSER") {
+        return Some(PathBuf::from(path));
+    }
+    let installed = [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .find(|path| path.is_file());
+    if installed.is_some() {
+        return installed;
+    }
+    // Linux distributions and CI runners put the browser on PATH.
+    for name in [
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+    ] {
+        if Command::new(name)
+            .arg("--version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+        {
+            return Some(PathBuf::from(name));
+        }
+    }
+    None
+}
+
+/// Print every edition to PDF. Returns the number of failures.
+fn build_pdfs(options: &PackOptions, editions: &[Edition], dist: &Path) -> u32 {
+    let Some(browser) = find_headless_browser() else {
+        eprintln!(
+            "  ✗ 找不到可以打印 PDF 的浏览器。请安装 Chrome、Edge 或 Chromium，\
+             或者用环境变量 PDF_BROWSER 指定它的路径"
+        );
+        return editions.len() as u32;
+    };
+    let site = match &options.html_dir {
+        Some(dir) => project_root().join(dir),
+        None => {
+            build_to("site");
+            project_root().join("site")
+        }
+    };
+
+    println!("\n正在打印 PDF → {DIST_DIR}/（每本需要十几秒）\n");
+
+    // A private profile keeps the headless run from touching the browser the
+    // user may have open.
+    let profile = env::temp_dir().join(format!("xtask-pdf-{}", std::process::id()));
+    let mut failures = 0u32;
+    for edition in editions {
+        match print_pdf(&browser, &site, edition, dist, &profile) {
+            Ok(f) => println!("  ✓ {}\n      {}", edition.label(), f.display()),
+            Err(e) => {
+                eprintln!("  ✗ {} 打印失败：{e}", edition.label());
+                failures += 1;
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(&profile);
+    failures
+}
+
+/// Print one edition's `print.html` to `dist/<file stem>.pdf`.
+fn print_pdf(
+    browser: &Path,
+    site: &Path,
+    edition: &Edition,
+    dist: &Path,
+    profile: &Path,
+) -> Result<PathBuf, String> {
+    let mut folder = site.join(edition.slug);
+    if edition.zh {
+        folder.push("zh");
+    }
+    let page = folder.join("print.html");
+    let html = fs::read_to_string(&page)
+        .map_err(|_| format!("找不到 {}，请先构建网页", page.display()))?;
+    // The staged copy stays next to the original so relative CSS and JS keep working.
+    let staged = folder.join("print-pdf.html");
+    fs::write(&staged, prepare_print_page(&html))
+        .map_err(|e| format!("无法写入 {}：{e}", staged.display()))?;
+
+    let dest = dist.join(format!("{}.pdf", edition.file_stem()));
+    let status = Command::new(browser)
+        .args([
+            "--headless",
+            "--disable-gpu",
+            "--no-sandbox",
+            "--no-first-run",
+            "--no-pdf-header-footer",
+        ])
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .arg(format!("--print-to-pdf={}", dest.display()))
+        .arg(file_url(&staged))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    let _ = fs::remove_file(&staged);
+
+    status.map_err(|e| format!("无法启动浏览器 {}：{e}", browser.display()))?;
+    let size = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    if size < 10_000 {
+        let _ = fs::remove_file(&dest);
+        return Err("浏览器没有生成 PDF".to_string());
+    }
+    Ok(dest)
 }
 
 /// Build EPUB for a single book (English or Chinese).
@@ -812,9 +1307,10 @@ fn build_single_epub(
         book_dir.join("src")
     };
 
-    // Copy and process markdown files
+    // Copy and process markdown files. Sources may be checked out with CRLF line
+    // endings (git's autocrlf on Windows), so the fence match must allow `\r`.
     let mut mermaid_counter = 0usize;
-    let mermaid_re = regex::Regex::new(r"(?s)```mermaid\n(.*?)```").unwrap();
+    let mermaid_re = regex::Regex::new(r"(?s)```mermaid\r?\n(.*?)```").unwrap();
 
     let mut md_files: Vec<(String, PathBuf)> = Vec::new();
     for entry in fs::read_dir(&md_src).map_err(|e| format!("read src: {e}"))? {
@@ -927,21 +1423,41 @@ fn process_mermaid_blocks(
 ) -> String {
     re.replace_all(content, |caps: &regex::Captures| {
         *counter += 1;
-        let mermaid_code = caps.get(1).map(|m| m.as_str().trim()).unwrap_or("");
-        match render_mermaid_to_png(mermaid_code, *counter, images_dir) {
+        let mermaid_code = caps
+            .get(1)
+            .map(|m| m.as_str().trim().replace("\r\n", "\n"))
+            .unwrap_or_default();
+        let keep_as_code = || format!("```mermaid\n{}\n```", mermaid_code);
+        if MERMAID_FAILURES.load(Ordering::SeqCst) >= MERMAID_FAILURE_LIMIT {
+            eprintln!(
+                "    [mermaid] 图 {}：渲染服务不可用，保留为代码块",
+                *counter
+            );
+            return keep_as_code();
+        }
+        match render_mermaid_to_png(&mermaid_code, *counter, images_dir) {
             Some(rel_path) => format!("![流程图 {}]({})", *counter, rel_path),
-            None => format!("```mermaid\n{}\n```", mermaid_code),
+            None => keep_as_code(),
         }
     })
     .into_owned()
 }
 
-/// Render Mermaid code to PNG via mermaid.ink API (3 retries)
+/// Diagram renders that failed in a row. Once this many fail in a row the
+/// rendering service is treated as unreachable and the remaining diagrams stay
+/// as code blocks, so a build never waits minutes per diagram for nothing.
+static MERMAID_FAILURES: AtomicUsize = AtomicUsize::new(0);
+const MERMAID_FAILURE_LIMIT: usize = 5;
+
+/// Render Mermaid code to PNG via the mermaid.ink API (3 retries)
 fn render_mermaid_to_png(mermaid_code: &str, idx: usize, images_dir: &Path) -> Option<String> {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
     let encoded = URL_SAFE_NO_PAD.encode(mermaid_code.as_bytes());
-    let url = format!("https://mermaid.ink/img/{}", encoded);
+    // The base URL can be pointed at a self-hosted renderer with `MERMAID_INK_URL`.
+    let base =
+        env::var("MERMAID_INK_URL").unwrap_or_else(|_| "https://mermaid.ink/img/".to_string());
+    let url = format!("{base}{encoded}");
     let img_path = images_dir.join(format!("mermaid-{:02}.png", idx));
 
     for attempt in 1..=3u32 {
@@ -957,6 +1473,7 @@ fn render_mermaid_to_png(mermaid_code: &str, idx: usize, images_dir: &Path) -> O
                     && buf.len() > 200
                     && fs::write(&img_path, &buf).is_ok()
                 {
+                    MERMAID_FAILURES.store(0, Ordering::SeqCst);
                     println!("    [mermaid] rendered diagram {}", idx);
                     return Some(format!("images/mermaid-{:02}.png", idx));
                 }
@@ -975,18 +1492,34 @@ fn render_mermaid_to_png(mermaid_code: &str, idx: usize, images_dir: &Path) -> O
         "    [mermaid] FAILED diagram {}, keeping as code block",
         idx
     );
+    let failures = MERMAID_FAILURES.fetch_add(1, Ordering::SeqCst) + 1;
+    if failures == MERMAID_FAILURE_LIMIT {
+        eprintln!(
+            "    [mermaid] 连续 {failures} 张图渲染失败，{base} 看起来不可用；\
+             其余流程图将保留为代码块，不中断打包"
+        );
+    }
     None
 }
 
 // ── clean ────────────────────────────────────────────────────────────
 
-fn cmd_clean() {
+fn cmd_clean() -> Step {
     let root = project_root();
-    for dir_name in ["site", "docs", "epub"] {
+    for dir_name in ["site", "docs", DIST_DIR] {
         let dir = root.join(dir_name);
         if dir.exists() {
             fs::remove_dir_all(&dir).expect("failed to remove dir");
-            println!("Removed {dir_name}/");
+            println!("已删除 {dir_name}/");
         }
     }
+    // Staging directory of the Chinese editions, left behind by an interrupted build.
+    for book in ZH_BOOKS {
+        let zh_work = root.join(book.slug).join(".mdbook-zh-work");
+        if zh_work.exists() {
+            fs::remove_dir_all(&zh_work).expect("failed to remove zh work dir");
+            println!("已删除 {}/.mdbook-zh-work/", book.slug);
+        }
+    }
+    Ok(())
 }
