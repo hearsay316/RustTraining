@@ -14,6 +14,16 @@
 
 # Rust Training Books / Rust 培训书籍
 
+<div style="background-color: #d9d9d9; padding: 16px; border-radius: 6px; color: #000000;">
+
+**📖 Read online / 在线阅读：** **[https://hearsay316.github.io/RustTraining](https://hearsay316.github.io/RustTraining/)**  
+**📥 Download EPUB / PDF / 下载电子书（EPUB、PDF）：** **[Releases](https://github.com/hearsay316/RustTraining/releases/tag/books-latest)**
+
+Chinese editions, written for beginners / 中文版（面向零基础读者）:  
+[异步 Rust / Async Rust](https://hearsay316.github.io/RustTraining/async-book/zh/) · [Rust 模式与工程实践 / Rust Patterns](https://hearsay316.github.io/RustTraining/rust-patterns-book/zh/)
+
+</div>
+
 Seven training courses covering Rust from different programming backgrounds, plus deep-dives on async, advanced patterns, and engineering practices.  
 七门培训课程，从不同编程背景出发介绍 Rust，并深入讲解异步编程、高级模式和工程实践。
 
@@ -63,19 +73,19 @@ Pick the book that matches your background. Books are grouped by complexity so y
 
 | Book / 书籍 | Level / 级别 | Who it's for / 适合人群 |
 |------|-------|-------------|
-| [**Rust for C/C++ Programmers**](https://microsoft.github.io/RustTraining/c-cpp-book/) | 🟢 Bridge / 桥接 | Move semantics, RAII, FFI, embedded, no_std<br>移动语义、RAII、FFI、嵌入式、no_std |
-| [**Rust for C# Programmers**](https://microsoft.github.io/RustTraining/csharp-book/) | 🟢 Bridge / 桥接 | Swift / C# / Java → ownership & type system<br>Swift / C# / Java → 所有权与类型系统 |
-| [**Rust for Python Programmers**](https://microsoft.github.io/RustTraining/python-book/) | 🟢 Bridge / 桥接 | Dynamic → static typing, GIL-free concurrency<br>动态类型 → 静态类型、无 GIL 并发 |
-| [**Async Rust**](https://microsoft.github.io/RustTraining/async-book/) / [中文](https://microsoft.github.io/RustTraining/async-book/zh/) | 🔵 Deep Dive / 深入探索 | Tokio, streams, cancellation safety<br>Tokio、流、取消安全 |
-| [**Rust Patterns**](https://microsoft.github.io/RustTraining/rust-patterns-book/) / [中文](https://microsoft.github.io/RustTraining/rust-patterns-book/zh/) | 🟡 Advanced / 高级 | Pin, allocators, lock-free structures, unsafe<br>Pin、分配器、无锁结构、unsafe |
-| [**Type-Driven Correctness**](https://microsoft.github.io/RustTraining/type-driven-correctness-book/) | 🟣 Expert / 专家 | Type-state, phantom types, capability tokens<br>类型状态、幻影类型、能力令牌 |
-| [**Rust Engineering Practices**](https://microsoft.github.io/RustTraining/engineering-book/) | 🟤 Practices / 实践 | Build scripts, cross-compilation, CI/CD, Miri<br>构建脚本、交叉编译、CI/CD、Miri |
+| [**Rust for C/C++ Programmers**](https://hearsay316.github.io/RustTraining/c-cpp-book/) | 🟢 Bridge / 桥接 | Move semantics, RAII, FFI, embedded, no_std<br>移动语义、RAII、FFI、嵌入式、no_std |
+| [**Rust for C# Programmers**](https://hearsay316.github.io/RustTraining/csharp-book/) | 🟢 Bridge / 桥接 | Swift / C# / Java → ownership & type system<br>Swift / C# / Java → 所有权与类型系统 |
+| [**Rust for Python Programmers**](https://hearsay316.github.io/RustTraining/python-book/) | 🟢 Bridge / 桥接 | Dynamic → static typing, GIL-free concurrency<br>动态类型 → 静态类型、无 GIL 并发 |
+| [**Async Rust**](https://hearsay316.github.io/RustTraining/async-book/) / [中文](https://hearsay316.github.io/RustTraining/async-book/zh/) | 🔵 Deep Dive / 深入探索 | Tokio, streams, cancellation safety<br>Tokio、流、取消安全 |
+| [**Rust Patterns**](https://hearsay316.github.io/RustTraining/rust-patterns-book/) / [中文](https://hearsay316.github.io/RustTraining/rust-patterns-book/zh/) | 🟡 Advanced / 高级 | Pin, allocators, lock-free structures, unsafe<br>Pin、分配器、无锁结构、unsafe |
+| [**Type-Driven Correctness**](https://hearsay316.github.io/RustTraining/type-driven-correctness-book/) | 🟣 Expert / 专家 | Type-state, phantom types, capability tokens<br>类型状态、幻影类型、能力令牌 |
+| [**Rust Engineering Practices**](https://hearsay316.github.io/RustTraining/engineering-book/) | 🟤 Practices / 实践 | Build scripts, cross-compilation, CI/CD, Miri<br>构建脚本、交叉编译、CI/CD、Miri |
 
 Each book has 15–16 chapters with Mermaid diagrams, editable Rust playgrounds, exercises, and full-text search.  
 每本书包含 15–16 章，提供 Mermaid 图表、可编辑的 Rust playground、练习和全文搜索。
 
-> **Tip / 提示：** Browse the rendered books with sidebar navigation and search at the [GitHub Pages site](https://microsoft.github.io/RustTraining/).  
-> 可在 [GitHub Pages 站点](https://microsoft.github.io/RustTraining/) 使用侧边栏导航和搜索浏览渲染后的书籍。
+> **Tip / 提示：** Browse the rendered books with sidebar navigation and search at the [GitHub Pages site](https://hearsay316.github.io/RustTraining/).  
+> 可在 [GitHub Pages 站点](https://hearsay316.github.io/RustTraining/) 使用侧边栏导航和搜索浏览渲染后的书籍。
 >
 > **Local preview / 本地预览：** For offline reading or while contributing ([install Rust](https://rustup.rs/) first):  
 > 用于离线阅读或参与贡献（请先[安装 Rust](https://rustup.rs/)）：
