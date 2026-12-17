@@ -1124,9 +1124,13 @@ const PDF_CSS: &str = r#"
 @page { size: A4; margin: 14mm 12mm 16mm; }
 main { font-size: 15px; line-height: 1.6; }
 main blockquote, main .mermaid, main tr, main li { break-inside: avoid; }
-main pre { break-inside: auto; }
+main pre, main pre > code { break-inside: auto; orphans: 4; widows: 4; }
 main pre > code { white-space: pre-wrap; word-break: break-word; }
+/* mdBook scrolls wide tables and pads every cell by 20px; on paper neither
+   fits, so tighten the cells and never print a scrollbar. */
+main .table-wrapper { overflow: visible; }
 main table { font-size: 0.84em; }
+main table th, main table td { padding: 3px 8px; }
 main table th, main table td:first-child { white-space: nowrap; }
 main details { border-left: 3px solid #d0d7de; padding-left: 0.8em; margin: 0.8em 0; }
 main details > summary { font-weight: 600; list-style: none; }
