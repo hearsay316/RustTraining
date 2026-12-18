@@ -1290,7 +1290,26 @@ fn build_pdfs(options: &PackOptions, editions: &[Edition], dist: &Path) -> u32 {
     let profile = env::temp_dir().join(format!("xtask-pdf-{}", std::process::id()));
     let mut failures = 0u32;
     for edition in editions {
-        match print_pdf(&browser, &site, edition, dist, &profile) {
+        // A headless browser now and then exits without writing the file (seen
+        // on CI runners), so every print gets a few attempts, each with a fresh
+        // profile directory in case the previous browser is still shutting down.
+        let mut result = Err(String::new());
+        for attempt in 1..=3u32 {
+            let attempt_profile = profile.join(format!("{}-{attempt}", edition.file_stem()));
+            result = print_pdf(&browser, &site, edition, dist, &attempt_profile);
+            let _ = fs::remove_dir_all(&attempt_profile);
+            if result.is_ok() {
+                break;
+            }
+            if attempt < 3 {
+                eprintln!(
+                    "  ! {} 第 {attempt} 次打印没有成功，再试一次",
+                    edition.label()
+                );
+                thread::sleep(Duration::from_secs(2));
+            }
+        }
+        match result {
             Ok(f) => println!("  ✓ {}\n      {}", edition.label(), f.display()),
             Err(e) => {
                 eprintln!("  ✗ {} 打印失败：{e}", edition.label());
