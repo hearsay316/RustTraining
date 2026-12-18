@@ -42,6 +42,13 @@ jobs:
       - name: Install Chinese and emoji fonts
         run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk fonts-noto-color-emoji
 
+      # The cached mdbook binaries are tied to the runner image: after an image
+      # update they may stop running, so the image version is part of the key
+      # and a stale binary is replaced instead of failing with "already exists".
+      - name: Runner image version
+        id: image
+        run: echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+
       - name: Cache cargo dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -51,7 +58,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-${{ steps.image.outputs.version }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-
 
@@ -62,8 +69,9 @@ jobs:
           for tool in mdbook@0.5.3 mdbook-mermaid@0.17.0 mdbook-epub@0.5.3; do
             name="${tool%@*}"
             version="${tool#*@}"
+            echo "$name: $("$name" --version 2>&1 || true), pinned version $version"
             if ! "$name" --version 2>/dev/null | grep -q "$version"; then
-              cargo install "$tool"
+              cargo install "$tool" --force
             fi
           done
 
