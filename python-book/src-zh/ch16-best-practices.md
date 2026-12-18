@@ -327,7 +327,7 @@ fn playground() {
 - **PyO3 Guide**（PyO3 指南）：https://pyo3.rs/（Python 和 Rust 之间的桥）
 - **Comprehensive Rust**（Google 出品）：https://google.github.io/comprehensive-rust/
 
-### Python → Rust 对照表（罗塞塔石碑） {#rosetta-stone-python-to-rust}
+### Python → Rust 对照表（罗塞塔石碑） {#python--rust-rosetta-stone}
 
 这张表把常见的 Python 写法和对应的 Rust 写法并排列出来，最右边一栏是讲它的章节号。
 

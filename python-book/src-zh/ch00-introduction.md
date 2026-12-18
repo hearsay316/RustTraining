@@ -182,7 +182,7 @@
 #### 11. From 和 Into trait 🟡
 - [Rust 里的类型转换](ch11-from-and-into-traits.md#type-conversions-in-rust)
 - [`From`、`Into`、`TryFrom`](ch11-from-and-into-traits.md#rust-frominto)
-- [字符串转换的常见写法](ch11-from-and-into-traits.md#string-conversions)
+- [字符串转换的常见写法](ch11-from-and-into-traits.md#string-conversion-patterns)
 
 #### 12. 闭包和迭代器 🟡
 - [闭包和 lambda 的对比](ch12-closures-and-iterators.md#rust-closures-vs-python-lambdas)
@@ -224,7 +224,7 @@
 #### 16. 最佳实践 🟡
 - [写给 Python 开发者的地道 Rust 写法](ch16-best-practices.md#idiomatic-rust-for-python-developers)
 - [常见的坑和解决办法](ch16-best-practices.md#common-pitfalls-and-solutions)
-- [Python→Rust 对照表（罗塞塔石碑）](ch16-best-practices.md#rosetta-stone-python-to-rust)
+- [Python→Rust 对照表（罗塞塔石碑）](ch16-best-practices.md#python--rust-rosetta-stone)
 - [学习路线和资源](ch16-best-practices.md#learning-path-and-resources)
 
 > **📖 名词解释**

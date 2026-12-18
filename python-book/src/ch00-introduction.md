@@ -102,7 +102,7 @@ systems language with compile-time memory safety.
 #### 11. From and Into Traits 🟡
 - [Type Conversions in Rust](ch11-from-and-into-traits.md#type-conversions-in-rust)
 - [From, Into, TryFrom](ch11-from-and-into-traits.md#rust-frominto)
-- [String Conversion Patterns](ch11-from-and-into-traits.md#string-conversions)
+- [String Conversion Patterns](ch11-from-and-into-traits.md#string-conversion-patterns)
 
 #### 12. Closures and Iterators 🟡
 - [Closures vs Lambdas](ch12-closures-and-iterators.md#rust-closures-vs-python-lambdas)
@@ -129,7 +129,7 @@ systems language with compile-time memory safety.
 #### 16. Best Practices 🟡
 - [Idiomatic Rust for Python Developers](ch16-best-practices.md#idiomatic-rust-for-python-developers)
 - [Common Pitfalls and Solutions](ch16-best-practices.md#common-pitfalls-and-solutions)
-- [Python→Rust Rosetta Stone](ch16-best-practices.md#rosetta-stone-python-to-rust)
+- [Python→Rust Rosetta Stone](ch16-best-practices.md#python--rust-rosetta-stone)
 - [Learning Path and Resources](ch16-best-practices.md#learning-path-and-resources)
 
 ---

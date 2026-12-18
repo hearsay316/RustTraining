@@ -1,4 +1,4 @@
-## 日志和追踪：从 syslog/printf 到 `log` + `tracing` {#logging-and-tracing-ecosystem}
+## 日志和追踪：从 syslog/printf 到 `log` + `tracing` {#logging-and-tracing-syslogprintf--log--tracing}
 
 > **你将学到什么：** Rust 的两层日志结构（门面 + 后端）、`log` 和 `tracing` 这两个 crate、带 span 的结构化日志，以及它们怎样代替用 `printf`/`syslog` 调试的老办法。
 

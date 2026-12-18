@@ -176,7 +176,7 @@
 - [Rust 的数组类型](ch05-data-structures.md#rust-array-type)
 - [Rust 的元组](ch05-data-structures.md#rust-tuples)
 - [Rust 的引用](ch05-data-structures.md#rust-references)
-- [C++ 的引用和 Rust 的引用——关键区别](ch05-data-structures.md#c-references-vs-rust-references--key-differences)
+- [C++ 的引用和 Rust 的引用——关键区别](ch05-data-structures.md#deep-dive-c-references-vs-rust-references)
 - [Rust 的切片](ch05-data-structures.md#rust-slices)
 - [Rust 的常量和静态变量](ch05-data-structures.md#rust-constants-and-statics)
 - [Rust 的字符串：`String` 和 `&str`](ch05-data-structures.md#rust-strings-string-vs-str)
@@ -275,12 +275,12 @@
 - [C++ 的运算符重载 → Rust 的 `std::ops` trait](ch10-traits.md#c-operator-overloading--rust-stdops-traits)
 - [练习：实现 `Logger` trait](ch10-traits.md#exercise-logger-trait-implementation)
 - [什么时候用枚举，什么时候用 `dyn Trait`](ch10-traits.md#choosing-between-impl-trait-dyn-trait-and-enums)
-- [练习：动手翻译之前先想一想](ch10-traits.md#exercise-think-before-you-translate)
+- [练习：动手翻译之前先想一想](ch16-cases-3-5-lifetime-borrowing.md#exercise-think-before-you-translate)
 - [Rust 的泛型](ch10-1-generics.md#rust-generics)
 - [练习：泛型](ch10-1-generics.md#exercise-generics)
 - [把 Rust 的 trait 和泛型结合起来用](ch10-1-generics.md#combining-rust-traits-and-generics)
 - [Rust 里给数据类型加上的 trait 约束](ch10-1-generics.md#rust-traits-constraints-in-data-types)
-- [练习：trait 约束和泛型](ch10-1-generics.md#exercise-traits-constraints-and-generics)
+- [练习：trait 约束和泛型](ch10-1-generics.md#exercise-trait-constraints-and-generics)
 - [Rust 的类型状态模式（type state pattern）和泛型](ch10-1-generics.md#rust-type-state-pattern-and-generics)
 - [Rust 的建造者模式（builder pattern）](ch10-1-generics.md#rust-builder-pattern)
 
@@ -379,7 +379,7 @@
 - [避免不做检查的下标访问](ch17-2-avoiding-unchecked-indexing.md#avoiding-unchecked-indexing)
 - [把“赋值金字塔”压平](ch17-3-collapsing-assignment-pyramids.md#collapsing-assignment-pyramids-with-closures)
 - [综合大练习：诊断事件流水线](ch17-3-collapsing-assignment-pyramids.md#capstone-exercise-diagnostic-event-pipeline)
-- [日志和追踪的生态](ch17-4-logging-and-tracing-ecosystem.md#logging-and-tracing-ecosystem)
+- [日志和追踪的生态](ch17-4-logging-and-tracing-ecosystem.md#logging-and-tracing-syslogprintf--log--tracing)
 
 > **📖 名词解释**
 > - **`clone()`**：复制。给自己的值复制出一份新的，原来的还在。复制有时候很花时间，所以不该复制的时候别乱复制。

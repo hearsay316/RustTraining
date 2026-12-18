@@ -86,7 +86,7 @@ This material works both as an instructor-led course and for self-study. If you'
 - [Rust array type](ch05-data-structures.md#rust-array-type)
 - [Rust tuples](ch05-data-structures.md#rust-tuples)
 - [Rust references](ch05-data-structures.md#rust-references)
-- [C++ References vs Rust References — Key Differences](ch05-data-structures.md#c-references-vs-rust-references--key-differences)
+- [C++ References vs Rust References — Key Differences](ch05-data-structures.md#deep-dive-c-references-vs-rust-references)
 - [Rust slices](ch05-data-structures.md#rust-slices)
 - [Rust constants and statics](ch05-data-structures.md#rust-constants-and-statics)
 - [Rust strings: String vs &str](ch05-data-structures.md#rust-strings-string-vs-str)
@@ -144,12 +144,12 @@ This material works both as an instructor-led course and for self-study. If you'
 - [C++ Operator Overloading → Rust std::ops Traits](ch10-traits.md#c-operator-overloading--rust-stdops-traits)
 - [Exercise: Logger trait implementation](ch10-traits.md#exercise-logger-trait-implementation)
 - [When to use enum vs dyn Trait](ch10-traits.md#choosing-between-impl-trait-dyn-trait-and-enums)
-- [Exercise: Think Before You Translate](ch10-traits.md#exercise-think-before-you-translate)
+- [Exercise: Think Before You Translate](ch16-cases-3-5-lifetime-borrowing.md#exercise-think-before-you-translate)
 - [Rust generics](ch10-1-generics.md#rust-generics)
 - [Exercise: Generics](ch10-1-generics.md#exercise-generics)
 - [Combining Rust traits and generics](ch10-1-generics.md#combining-rust-traits-and-generics)
 - [Rust traits constraints in data types](ch10-1-generics.md#rust-traits-constraints-in-data-types)
-- [Exercise: Trait constraints and generics](ch10-1-generics.md#exercise-traits-constraints-and-generics)
+- [Exercise: Trait constraints and generics](ch10-1-generics.md#exercise-trait-constraints-and-generics)
 - [Rust type state pattern and generics](ch10-1-generics.md#rust-type-state-pattern-and-generics)
 - [Rust builder pattern](ch10-1-generics.md#rust-builder-pattern)
 
@@ -201,7 +201,7 @@ This material works both as an instructor-led course and for self-study. If you'
 - [Avoiding unchecked indexing](ch17-2-avoiding-unchecked-indexing.md#avoiding-unchecked-indexing)
 - [Collapsing assignment pyramids](ch17-3-collapsing-assignment-pyramids.md#collapsing-assignment-pyramids-with-closures)
 - [Capstone Exercise: Diagnostic Event Pipeline](ch17-3-collapsing-assignment-pyramids.md#capstone-exercise-diagnostic-event-pipeline)
-- [Logging and Tracing Ecosystem](ch17-4-logging-and-tracing-ecosystem.md#logging-and-tracing-ecosystem)
+- [Logging and Tracing Ecosystem](ch17-4-logging-and-tracing-ecosystem.md#logging-and-tracing-syslogprintf--log--tracing)
 
 ### 18. C++ → Rust Semantic Deep Dives
 - [Casting, Preprocessor, Modules, volatile, static, constexpr, SFINAE, and more](ch18-cpp-rust-semantic-deep-dives.md)

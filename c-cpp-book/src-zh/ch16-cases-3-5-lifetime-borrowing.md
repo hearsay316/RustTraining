@@ -263,7 +263,7 @@ impl DiagFramework {
 > - **Switch**：交换机，一种把几台设备连到一起的网络设备。
 > - **测试替身（test double，也叫 mock）**：测试时用来顶替真实对象的假对象。它按你事先安排好的内容回答，所以结果可以预料。
 
-### 练习：翻译之前先想一想
+### 练习：翻译之前先想一想 {#exercise-think-before-you-translate}
 
 先看这段 C++ 代码：
 

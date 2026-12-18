@@ -713,7 +713,7 @@ fn main() {
 
 ---
 
-## 深入探究：C++ 的引用和 Rust 的引用 {#c-references-vs-rust-references--key-differences}
+## 深入探究：C++ 的引用和 Rust 的引用 {#deep-dive-c-references-vs-rust-references}
 
 > **写给 C++ 开发者：** 会 C++ 的人常常以为，Rust 的 `&T` 用起来和 C++ 的 `T&` 是一回事。
 > 它们表面上很像，其实有几处根本上的不同，正是这几处让人容易犯糊涂。

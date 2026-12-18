@@ -24,7 +24,7 @@
 >
 > 对应到程序里：两罐粉末是两种看起来很像的数据（比如都是“带小数点的数”），一罐是摄氏度，一罐是转速；罐口和勺头的形状是**类型**；在**编译期**（还没开火）就按形状把关的，是**编译器**。形状对不上，它就不让你“开火”——也就是编译不过。
 
-这是一本实用指南，讲怎样用 Rust 的**类型系统**，让**一整类一整类的 bug 根本编译不过**。配套的 [《Rust 模式》（Rust Patterns）](../../rust-patterns-book/src/SUMMARY.md) 一书讲的是那些机制本身（trait、关联类型、类型状态）；这本书则讲怎样把这些机制**用**到真实世界的领域里——硬件诊断、密码学、协议校验和嵌入式系统。
+这是一本实用指南，讲怎样用 Rust 的**类型系统**，让**一整类一整类的 bug 根本编译不过**。配套的 [《Rust 模式》（Rust Patterns）](../rust-patterns-book/) 一书讲的是那些机制本身（trait、关联类型、类型状态）；这本书则讲怎样把这些机制**用**到真实世界的领域里——硬件诊断、密码学、协议校验和嵌入式系统。
 
 书里的每一个模式都遵循同一条原则：**把不变量从运行时检查挪进类型系统，让编译器来强制执行。**
 
@@ -136,11 +136,11 @@
 
 | 概念 | 去哪里学 |
 |---------|-------------------|
-| 所有权和借用 | [《Rust 模式》](../rust-patterns-book/src/SUMMARY.md)，第 1 章 |
-| trait 和关联类型 | [《Rust 模式》](../rust-patterns-book/src/SUMMARY.md)，第 2 章 |
-| 新类型（newtype）和类型状态 | [《Rust 模式》](../rust-patterns-book/src/SUMMARY.md)，第 3 章 |
-| `PhantomData` | [《Rust 模式》](../rust-patterns-book/src/SUMMARY.md)，第 4 章 |
-| 泛型和 trait 约束 | [《Rust 模式》](../rust-patterns-book/src/SUMMARY.md)，第 1 章 |
+| 所有权和借用 | [《Rust 模式》](../rust-patterns-book/)，第 1 章 |
+| trait 和关联类型 | [《Rust 模式》](../rust-patterns-book/)，第 2 章 |
+| 新类型（newtype）和类型状态 | [《Rust 模式》](../rust-patterns-book/)，第 3 章 |
+| `PhantomData` | [《Rust 模式》](../rust-patterns-book/)，第 4 章 |
+| 泛型和 trait 约束 | [《Rust 模式》](../rust-patterns-book/)，第 1 章 |
 
 > **📖 名词解释**
 > - **借用（borrowing）**：向主人借来用一用。很多人可以同时只读借，但同一时刻只能有一个人可写借。

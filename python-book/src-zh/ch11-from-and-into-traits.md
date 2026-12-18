@@ -273,7 +273,7 @@ let p: Result<Port, _> = 0u16.try_into();       // Err(PortError::Zero)
 
 ***
 
-## 字符串转换的常见写法 {#string-conversions}
+## 字符串转换的常见写法 {#string-conversion-patterns}
 
 对 Python 程序员来说，字符串是在转换上最容易让人糊涂的地方：
 

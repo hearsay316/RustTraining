@@ -208,7 +208,7 @@ impl<S: PrintDescription> Shape<S> {
 
 `impl<S: PrintDescription> Shape<S>` 的意思是：只要 `S` 会打印描述，`Shape<S>` 就有一个 `print` 方法。这个方法做的事，就是转而调用里面那个成员的 `print_description()`。这样一来，`Shape` 不用知道里面装的到底是什么，只知道它一定会介绍自己。
 
-# 练习：trait 约束和泛型 {#exercise-traits-constraints-and-generics}
+# 练习：trait 约束和泛型 {#exercise-trait-constraints-and-generics}
 
 🟡 **中级**
 
