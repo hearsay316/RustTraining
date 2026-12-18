@@ -143,7 +143,7 @@ This material works both as an instructor-led course and for self-study. If you'
 - [Rust traits](ch10-traits.md#rust-traits)
 - [C++ Operator Overloading → Rust std::ops Traits](ch10-traits.md#c-operator-overloading--rust-stdops-traits)
 - [Exercise: Logger trait implementation](ch10-traits.md#exercise-logger-trait-implementation)
-- [When to use enum vs dyn Trait](ch10-traits.md#when-to-use-enum-vs-dyn-trait)
+- [When to use enum vs dyn Trait](ch10-traits.md#choosing-between-impl-trait-dyn-trait-and-enums)
 - [Exercise: Think Before You Translate](ch10-traits.md#exercise-think-before-you-translate)
 - [Rust generics](ch10-1-generics.md#rust-generics)
 - [Exercise: Generics](ch10-1-generics.md#exercise-generics)
@@ -189,9 +189,9 @@ This material works both as an instructor-led course and for self-study. If you'
 ### 16. Case Studies: Real-World C++ to Rust Translation
 - [Case Study 1: Inheritance hierarchy → Enum dispatch](ch16-case-studies.md#case-study-1-inheritance-hierarchy--enum-dispatch)
 - [Case Study 2: shared_ptr tree → Arena/index pattern](ch16-case-studies.md#case-study-2-shared_ptr-tree--arenaindex-pattern)
-- [Case Study 3: Framework communication → Lifetime borrowing](ch16-1-case-study-lifetime-borrowing.md#case-study-3-framework-communication--lifetime-borrowing)
-- [Case Study 4: God object → Composable state](ch16-1-case-study-lifetime-borrowing.md#case-study-4-god-object--composable-state)
-- [Case Study 5: Trait objects — when they ARE right](ch16-1-case-study-lifetime-borrowing.md#case-study-5-trait-objects--when-they-are-right)
+- [Case Study 3: Framework communication → Lifetime borrowing](ch16-cases-3-5-lifetime-borrowing.md#case-study-3-framework-communication--lifetime-borrowing)
+- [Case Study 4: God object → Composable state](ch16-cases-3-5-lifetime-borrowing.md#case-study-4-god-object--composable-state)
+- [Case Study 5: Trait objects — when they ARE right](ch16-cases-3-5-lifetime-borrowing.md#case-study-5-trait-objects--when-they-are-right)
 
 ## Part III — Best Practices & Reference
 
@@ -199,7 +199,7 @@ This material works both as an instructor-led course and for self-study. If you'
 - [Rust Best Practices Summary](ch17-best-practices.md#rust-best-practices-summary)
 - [Avoiding excessive clone()](ch17-1-avoiding-excessive-clone.md#avoiding-excessive-clone)
 - [Avoiding unchecked indexing](ch17-2-avoiding-unchecked-indexing.md#avoiding-unchecked-indexing)
-- [Collapsing assignment pyramids](ch17-3-collapsing-assignment-pyramids.md#collapsing-assignment-pyramids)
+- [Collapsing assignment pyramids](ch17-3-collapsing-assignment-pyramids.md#collapsing-assignment-pyramids-with-closures)
 - [Capstone Exercise: Diagnostic Event Pipeline](ch17-3-collapsing-assignment-pyramids.md#capstone-exercise-diagnostic-event-pipeline)
 - [Logging and Tracing Ecosystem](ch17-4-logging-and-tracing-ecosystem.md#logging-and-tracing-ecosystem)
 

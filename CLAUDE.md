@@ -8,7 +8,7 @@ This repository is an mdBook-based Rust training curriculum. The root Cargo work
 
 The published site is a unified landing page plus seven mdBook outputs:
 
-- `c-cpp-book/` — Rust for C/C++ Programmers
+- `c-cpp-book/` — Rust for C/C++ Programmers, with both English `src/` and Chinese `src-zh/`
 - `csharp-book/` — Rust for C# Programmers
 - `python-book/` — Rust for Python Programmers, with both English `src/` and Chinese `src-zh/`
 - `async-book/` — Async Rust, with both English `src/` and Chinese `src-zh/`
@@ -78,6 +78,6 @@ cargo test --package xtask <test_name>
 - Book content is standard mdBook markdown. Update the relevant `src/SUMMARY.md` when adding, removing, or renaming chapters.
 - Mermaid support is configured per book through `mdbook-mermaid` and the local Mermaid JS/init files.
 - Every book with a Chinese edition has language-switcher assets besides the Mermaid assets; the toggle works out the sibling chapter from the page URL (`<book>/zh/<chapter>` ↔ `<book>/<chapter>`), so it is not tied to a book slug. Keep English and Chinese structure aligned when changing shared navigation or chapter organization.
-- The Chinese editions (`async-book/src-zh/`, `rust-patterns-book/src-zh/`, `type-driven-correctness-book/src-zh/`, `engineering-book/src-zh/`, `python-book/src-zh/`) are written for readers with no computing background: an everyday analogy first, then the exact technical statement; every term is explained on first use in a `📖 名词解释` blockquote, analogies go in `💡 生活比喻` blockquotes, and one fixed analogy table keeps the books consistent. The full rules are in `ZH-TRANSLATION-STYLE.md`.
+- The Chinese editions (`async-book/src-zh/`, `rust-patterns-book/src-zh/`, `type-driven-correctness-book/src-zh/`, `engineering-book/src-zh/`, `python-book/src-zh/`, `c-cpp-book/src-zh/`) are written for readers with no computing background: an everyday analogy first, then the exact technical statement; every term is explained on first use in a `📖 名词解释` blockquote, analogies go in `💡 生活比喻` blockquotes, and one fixed analogy table keeps the books consistent. The full rules are in `ZH-TRANSLATION-STYLE.md`.
 - In the Chinese editions only prose, comments inside `rust` and C-family code blocks, and — when a chapter is translated from English — the chapter title may differ from the source. Code, diagram structure, heading levels, link targets and table shapes stay identical. After editing a Chinese chapter run `python scripts/check_zh_chapter.py <chapter.md>` (compares with the committed version), or `python scripts/check_zh_chapter.py <english.md> <chinese.md>` to compare an English chapter with its translation; it must end with `RESULT: OK`.
 - Section links such as `[title](ch05-data-structures.md#tuples-and-destructuring)` keep their English anchors: a translated heading that a link points at ends with an explicit `{#english-id}` (an mdBook heading attribute), because mdBook would otherwise derive a Chinese id from the translated text. Check such links in the built pages after changing headings. The rewritten books `async-book` and `rust-patterns-book` instead point their links at the Chinese ids of their own headings, so do not add English ids there.

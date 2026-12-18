@@ -471,7 +471,6 @@ fn category_label_zh(cat: &str) -> &str {
 /// the title in [`ZH_BOOKS`].
 fn book_name_zh(slug: &str) -> Option<&'static str> {
     match slug {
-        "c-cpp-book" => Some("写给 C/C++ 程序员的 Rust"),
         "csharp-book" => Some("写给 C# 程序员的 Rust"),
         _ => None,
     }
@@ -1031,6 +1030,10 @@ const ZH_BOOKS: &[ZhBook] = &[
         slug: "python-book",
         title: "写给 Python 程序员的 Rust",
     },
+    ZhBook {
+        slug: "c-cpp-book",
+        title: "写给 C/C++ 程序员的 Rust",
+    },
 ];
 
 fn zh_book(slug: &str) -> Option<&'static ZhBook> {
@@ -1452,14 +1455,13 @@ fn build_single_epub(
     fs::write(work.join("epub-code.css"), EPUB_CSS).map_err(|e| format!("write css: {e}"))?;
 
     // Write book.toml
-    // NOTE: mdbook-epub uses title as the EPUB filename, so it must not
-    // contain characters like `/`, `\`, `:` etc. We sanitize by using slug
-    // as a prefix when title contains special chars.
-    let safe_title = if title.contains('/') || title.contains('\\') || title.contains(':') {
-        slug.to_string()
-    } else {
-        title.to_string()
-    };
+    // NOTE: mdbook-epub uses the title as the EPUB filename, so it must not
+    // contain `/`, `\` or `:`. Swap them for the full-width look-alikes so a
+    // title such as "Rust for C/C++ Programmers" stays readable in the file.
+    let safe_title = title
+        .replace('/', "／")
+        .replace('\\', "＼")
+        .replace(':', "：");
     let lang = if is_zh { "zh-CN" } else { "en" };
     let book_toml = format!(
         r#"[book]
