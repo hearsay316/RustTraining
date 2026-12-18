@@ -336,6 +336,7 @@ fn build_bilingual_book(slug: &str, book_dir: &Path, dest: &Path) -> bool {
 
     copy_dir_all(&book_dir.join("src-zh"), &zh_work.join("src-zh"))
         .expect("failed to copy zh source");
+    retarget_zh_links(&zh_work.join("src-zh"));
 
     for file in ZH_ASSETS {
         fs::copy(book_dir.join(file), zh_work.join(file)).expect("failed to copy zh asset");
@@ -350,6 +351,73 @@ fn build_bilingual_book(slug: &str, book_dir: &Path, dest: &Path) -> bool {
         eprintln!("  ✗ {slug} 中文版构建失败");
     }
     zh_ok
+}
+
+/// The Chinese edition is built one directory deeper than the English one
+/// (`<book>/zh/`), so a link that leaves the book — the companion link
+/// `[Async Rust](../async-book/)` — needs one more `../`. It also points at the
+/// Chinese edition of the other book when there is one, so a Chinese reader is
+/// not sent to an English page. The sources keep the English link targets.
+fn retarget_zh_links(dir: &Path) {
+    for entry in fs::read_dir(dir).expect("failed to read zh source") {
+        let path = entry.expect("failed to read zh source").path();
+        if path.is_dir() {
+            retarget_zh_links(&path);
+        } else if path.extension().is_some_and(|ext| ext == "md") {
+            let markdown = fs::read_to_string(&path).expect("failed to read zh chapter");
+            let rewritten = retarget_links(&markdown);
+            if rewritten != markdown {
+                fs::write(&path, rewritten).expect("failed to write zh chapter");
+            }
+        }
+    }
+}
+
+/// `../other-book/…` becomes `../../other-book/zh/…` (without `zh/` when the
+/// other book has no Chinese edition); links inside code fences are left alone.
+fn retarget_links(markdown: &str) -> String {
+    let mut out = String::with_capacity(markdown.len());
+    let mut fenced = false;
+    for line in markdown.split_inclusive('\n') {
+        let indent = line.trim_start();
+        if indent.starts_with("```") || indent.starts_with("~~~") {
+            fenced = !fenced;
+            out.push_str(line);
+        } else if fenced {
+            out.push_str(line);
+        } else {
+            out.push_str(&retarget_line(line));
+        }
+    }
+    out
+}
+
+/// Rewrite every `](../book/…)` of one line.
+fn retarget_line(line: &str) -> String {
+    const LEAVES_BOOK: &str = "](../";
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(start) = rest.find(LEAVES_BOOK) {
+        let after = &rest[start + LEAVES_BOOK.len()..];
+        let end = after.find([')', ' ', '\t', '"']).unwrap_or(after.len());
+        let (target, following) = after.split_at(end);
+        let (slug, path) = target.split_once('/').unwrap_or((target, ""));
+        out.push_str(&rest[..start + LEAVES_BOOK.len()]);
+        if BOOKS.iter().any(|&(other, ..)| other == slug) {
+            out.push_str("../");
+            out.push_str(slug);
+            out.push('/');
+            if zh_book(slug).is_some() {
+                out.push_str("zh/");
+            }
+            out.push_str(path);
+        } else {
+            out.push_str(target);
+        }
+        rest = following;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Poll the book sources and rebuild whichever book changed, so `serve` shows
@@ -467,15 +535,6 @@ fn category_label_zh(cat: &str) -> &str {
     }
 }
 
-/// Chinese name of a book that has no Chinese edition yet; books with one use
-/// the title in [`ZH_BOOKS`].
-fn book_name_zh(slug: &str) -> Option<&'static str> {
-    match slug {
-        "csharp-book" => Some("写给 C# 程序员的 Rust"),
-        _ => None,
-    }
-}
-
 /// One-line Chinese description of every book in `BOOKS`, keyed by slug.
 const BOOKS_DESC_ZH: &[(&str, &str)] = &[
     ("c-cpp-book", "移动语义、RAII、FFI、嵌入式、no_std"),
@@ -526,7 +585,6 @@ fn write_landing_page(site: &Path) {
             let downloads = download_links(slug, release.as_deref());
             let zh_title = zh_book(slug)
                 .map(|book| book.title)
-                .or_else(|| book_name_zh(slug))
                 .unwrap_or(title);
             let header = format!(
                 r#"<h2>{zh_title} <span class="label">{label}</span></h2>
@@ -1033,6 +1091,10 @@ const ZH_BOOKS: &[ZhBook] = &[
     ZhBook {
         slug: "c-cpp-book",
         title: "写给 C/C++ 程序员的 Rust",
+    },
+    ZhBook {
+        slug: "csharp-book",
+        title: "写给 C# 程序员的 Rust",
     },
 ];
 
@@ -1644,7 +1706,17 @@ fn cmd_clean() -> Step {
 
 #[cfg(test)]
 mod tests {
-    use super::strip_heading_ids;
+    use super::{retarget_links, strip_heading_ids};
+
+    #[test]
+    fn zh_links_to_sibling_books_point_at_their_chinese_editions() {
+        // Every book has a Chinese edition, so each retargeted link gets `zh/`.
+        let markdown = "见 [异步 Rust](../async-book/) 和 [Pin](../async-book/ch04-pin-and-unpin.html#pin)\n```text\n](../async-book/)\n```\n[本站章节](ch02.md) [仓库路径](../../async-book/src/ch04.md) [上级](../SUMMARY.md)\n";
+        assert_eq!(
+            retarget_links(markdown),
+            "见 [异步 Rust](../../async-book/zh/) 和 [Pin](../../async-book/zh/ch04-pin-and-unpin.html#pin)\n```text\n](../async-book/)\n```\n[本站章节](ch02.md) [仓库路径](../../async-book/src/ch04.md) [上级](../SUMMARY.md)\n"
+        );
+    }
 
     #[test]
     fn heading_ids_are_removed_only_from_headings() {

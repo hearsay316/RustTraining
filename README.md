@@ -20,7 +20,7 @@
 **📥 Download EPUB / PDF / 下载电子书（EPUB、PDF）：** **[Releases](https://github.com/hearsay316/RustTraining/releases/tag/books-latest)**
 
 Chinese editions, written for beginners / 中文版（面向零基础读者）:  
-[异步 Rust / Async Rust](https://hearsay316.github.io/RustTraining/async-book/zh/) · [Rust 模式与工程实践 / Rust Patterns](https://hearsay316.github.io/RustTraining/rust-patterns-book/zh/) · [Rust 工程实践 / Rust Engineering Practices](https://hearsay316.github.io/RustTraining/engineering-book/zh/) · [Rust 类型驱动的正确性 / Type-Driven Correctness](https://hearsay316.github.io/RustTraining/type-driven-correctness-book/zh/) · [写给 Python 程序员的 Rust / Rust for Python Programmers](https://hearsay316.github.io/RustTraining/python-book/zh/) · [写给 C/C++ 程序员的 Rust / Rust for C/C++ Programmers](https://hearsay316.github.io/RustTraining/c-cpp-book/zh/)
+[异步 Rust / Async Rust](https://hearsay316.github.io/RustTraining/async-book/zh/) · [Rust 模式与工程实践 / Rust Patterns](https://hearsay316.github.io/RustTraining/rust-patterns-book/zh/) · [Rust 工程实践 / Rust Engineering Practices](https://hearsay316.github.io/RustTraining/engineering-book/zh/) · [Rust 类型驱动的正确性 / Type-Driven Correctness](https://hearsay316.github.io/RustTraining/type-driven-correctness-book/zh/) · [写给 Python 程序员的 Rust / Rust for Python Programmers](https://hearsay316.github.io/RustTraining/python-book/zh/) · [写给 C/C++ 程序员的 Rust / Rust for C/C++ Programmers](https://hearsay316.github.io/RustTraining/c-cpp-book/zh/) · [写给 C# 程序员的 Rust / Rust for C# Programmers](https://hearsay316.github.io/RustTraining/csharp-book/zh/)
 
 </div>
 
@@ -74,7 +74,7 @@ Pick the book that matches your background. Books are grouped by complexity so y
 | Book / 书籍 | Level / 级别 | Who it's for / 适合人群 |
 |------|-------|-------------|
 | [**Rust for C/C++ Programmers**](https://hearsay316.github.io/RustTraining/c-cpp-book/) / [中文](https://hearsay316.github.io/RustTraining/c-cpp-book/zh/) | 🟢 Bridge / 桥接 | Move semantics, RAII, FFI, embedded, no_std<br>移动语义、RAII、FFI、嵌入式、no_std |
-| [**Rust for C# Programmers**](https://hearsay316.github.io/RustTraining/csharp-book/) | 🟢 Bridge / 桥接 | Swift / C# / Java → ownership & type system<br>Swift / C# / Java → 所有权与类型系统 |
+| [**Rust for C# Programmers**](https://hearsay316.github.io/RustTraining/csharp-book/) / [中文](https://hearsay316.github.io/RustTraining/csharp-book/zh/) | 🟢 Bridge / 桥接 | Swift / C# / Java → ownership & type system<br>Swift / C# / Java → 所有权与类型系统 |
 | [**Rust for Python Programmers**](https://hearsay316.github.io/RustTraining/python-book/) / [中文](https://hearsay316.github.io/RustTraining/python-book/zh/) | 🟢 Bridge / 桥接 | Dynamic → static typing, GIL-free concurrency<br>动态类型 → 静态类型、无 GIL 并发 |
 | [**Async Rust**](https://hearsay316.github.io/RustTraining/async-book/) / [中文](https://hearsay316.github.io/RustTraining/async-book/zh/) | 🔵 Deep Dive / 深入探索 | Tokio, streams, cancellation safety<br>Tokio、流、取消安全 |
 | [**Rust Patterns**](https://hearsay316.github.io/RustTraining/rust-patterns-book/) / [中文](https://hearsay316.github.io/RustTraining/rust-patterns-book/zh/) | 🟡 Advanced / 高级 | Pin, allocators, lock-free structures, unsafe<br>Pin、分配器、无锁结构、unsafe |
@@ -152,8 +152,8 @@ cd c-cpp-book && mdbook serve --open    # http://localhost:3000
 
 ### Chinese editions / 中文版
 
-Six books have a Chinese edition: `async-book/src-zh/`, `rust-patterns-book/src-zh/`, `engineering-book/src-zh/`, `type-driven-correctness-book/src-zh/`, `python-book/src-zh/` and `c-cpp-book/src-zh/`. `cargo xtask build` and `serve` build both editions of these books; the landing page and the in-page language switcher link them together.  
-六本书有中文版：`async-book/src-zh/`、`rust-patterns-book/src-zh/`、`engineering-book/src-zh/`、`type-driven-correctness-book/src-zh/`、`python-book/src-zh/` 和 `c-cpp-book/src-zh/`。`cargo xtask build` 和 `serve` 会同时构建这六本书的中英文两版，首页和页面内的语言切换按钮会把它们连起来。
+Seven books have a Chinese edition: `async-book/src-zh/`, `rust-patterns-book/src-zh/`, `engineering-book/src-zh/`, `type-driven-correctness-book/src-zh/`, `python-book/src-zh/`, `c-cpp-book/src-zh/` and `csharp-book/src-zh/`. `cargo xtask build` and `serve` build both editions of these books; the landing page and the in-page language switcher link them together.  
+七本书有中文版：`async-book/src-zh/`、`rust-patterns-book/src-zh/`、`engineering-book/src-zh/`、`type-driven-correctness-book/src-zh/`、`python-book/src-zh/`、`c-cpp-book/src-zh/` 和 `csharp-book/src-zh/`。`cargo xtask build` 和 `serve` 会同时构建这七本书的中英文两版，首页和页面内的语言切换按钮会把它们连起来。
 
 No commands to remember — just double-click a script:  
 不用记命令，直接双击脚本：

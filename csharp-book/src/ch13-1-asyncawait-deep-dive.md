@@ -245,7 +245,7 @@ fn make_future() -> Pin<Box<dyn Future<Output = i32> + Send>> {
 - `tokio::select!` (use the `pin!()` macro)
 - Trait methods returning `dyn Future` (use `Box::pin(async { ... })`)
 
-> **Want the deep dive?** The companion [Async Rust Training](../../async-book/src/ch04-pin-and-unpin.md) covers Pin, Unpin, self-referential structs, and structural pinning in full detail.
+> **Want the deep dive?** The companion [Async Rust Training](../async-book/ch04-pin-and-unpin.html) covers Pin, Unpin, self-referential structs, and structural pinning in full detail.
 
 ***
 
