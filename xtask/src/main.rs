@@ -473,7 +473,6 @@ fn book_name_zh(slug: &str) -> Option<&'static str> {
     match slug {
         "c-cpp-book" => Some("写给 C/C++ 程序员的 Rust"),
         "csharp-book" => Some("写给 C# 程序员的 Rust"),
-        "python-book" => Some("写给 Python 程序员的 Rust"),
         _ => None,
     }
 }
@@ -1028,6 +1027,10 @@ const ZH_BOOKS: &[ZhBook] = &[
         slug: "type-driven-correctness-book",
         title: "Rust 类型驱动的正确性",
     },
+    ZhBook {
+        slug: "python-book",
+        title: "写给 Python 程序员的 Rust",
+    },
 ];
 
 fn zh_book(slug: &str) -> Option<&'static ZhBook> {
@@ -1227,6 +1230,31 @@ fn file_url(path: &Path) -> String {
     url
 }
 
+/// mdBook's HTML output reads `## Title {#id}` as a heading with an explicit id
+/// (the Chinese editions use it to keep the section links of the English book
+/// working). mdbook-epub would print the attribute as text, and an EPUB has no
+/// use for the ids, so they are dropped from the copy made for the EPUB.
+fn strip_heading_ids(markdown: &str) -> String {
+    let attribute = regex::Regex::new(r"^[ \t>]*#{1,6}[ \t].*?[ \t]*\{#[^{}\r\n]*\}[ \t]*$")
+        .expect("heading attribute regex");
+    let mut out = String::with_capacity(markdown.len());
+    let mut fenced = false;
+    for line in markdown.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\r', '\n']);
+        let indent = body.trim_start();
+        if indent.starts_with("```") || indent.starts_with("~~~") {
+            fenced = !fenced;
+        } else if !fenced && attribute.is_match(body) {
+            let cut = body.rfind("{#").expect("the regex matched an attribute");
+            out.push_str(body[..cut].trim_end());
+            out.push_str(&line[body.len()..]);
+            continue;
+        }
+        out.push_str(line);
+    }
+    out
+}
+
 /// A Chromium-based browser that can print headless: `$PDF_BROWSER` if set,
 /// then the usual Chrome / Chromium / Edge locations.
 fn find_headless_browser() -> Option<PathBuf> {
@@ -1411,6 +1439,7 @@ fn build_single_epub(
 
     for (name, path) in &md_files {
         let content = fs::read_to_string(path).map_err(|e| format!("read {name}: {e}"))?;
+        let content = strip_heading_ids(&content);
         let processed = if mermaid_re.is_match(&content) {
             process_mermaid_blocks(&content, &mut mermaid_counter, &images_dir, &mermaid_re)
         } else {
@@ -1609,4 +1638,18 @@ fn cmd_clean() -> Step {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_heading_ids;
+
+    #[test]
+    fn heading_ids_are_removed_only_from_headings() {
+        let markdown = "## 元组和解构 {#tuples-and-destructuring}\r\n\r\ntext {#keep}\r\n> ### 引用里的标题 {#quoted}\n\r\n```rust\r\n// 代码里的 {#not-a-heading}\r\n## 也在代码里 {#no}\r\n```\r\n\r\n### 没有属性的标题\r\n";
+        assert_eq!(
+            strip_heading_ids(markdown),
+            "## 元组和解构\r\n\r\ntext {#keep}\r\n> ### 引用里的标题\n\r\n```rust\r\n// 代码里的 {#not-a-heading}\r\n## 也在代码里 {#no}\r\n```\r\n\r\n### 没有属性的标题\r\n"
+        );
+    }
 }
