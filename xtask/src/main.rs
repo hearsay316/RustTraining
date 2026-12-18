@@ -291,7 +291,7 @@ fn build_to(dir_name: &str) {
 fn build_book(root: &Path, slug: &str, dest: &Path) -> bool {
     let book_dir = root.join(slug);
     let status = match zh_book(slug) {
-        Some(zh) => build_bilingual_book(slug, &book_dir, dest, zh.assets),
+        Some(_) => build_bilingual_book(slug, &book_dir, dest),
         None => mdbook_build(&book_dir, dest),
     };
 
@@ -323,7 +323,7 @@ fn mdbook_build(book_dir: impl AsRef<Path>, dest: &Path) -> bool {
 /// Build the English edition, then the Chinese edition of a translated book.
 /// mdbook only ever reads `book.toml`, so the Chinese sources are staged in a
 /// temporary work directory with `book-zh.toml` copied over as `book.toml`.
-fn build_bilingual_book(slug: &str, book_dir: &Path, dest: &Path, assets: &[&str]) -> bool {
+fn build_bilingual_book(slug: &str, book_dir: &Path, dest: &Path) -> bool {
     if !mdbook_build(book_dir, dest) {
         return false;
     }
@@ -337,7 +337,7 @@ fn build_bilingual_book(slug: &str, book_dir: &Path, dest: &Path, assets: &[&str
     copy_dir_all(&book_dir.join("src-zh"), &zh_work.join("src-zh"))
         .expect("failed to copy zh source");
 
-    for file in assets {
+    for file in ZH_ASSETS {
         fs::copy(book_dir.join(file), zh_work.join(file)).expect("failed to copy zh asset");
     }
     fs::copy(book_dir.join("book-zh.toml"), zh_work.join("book.toml"))
@@ -485,7 +485,7 @@ fn write_landing_page(site: &Path) {
                 r#"<h2>{title} <span class="label">{label}</span></h2>
       <p>{desc}</p>"#
             );
-            if slug == "async-book" || slug == "rust-patterns-book" {
+            if zh_book(slug).is_some() {
                 format!(
                     r#"    <div class="card cat-{cat}">
       {header}
@@ -944,25 +944,32 @@ struct ZhBook {
     slug: &'static str,
     /// Title of the Chinese edition (also used as the EPUB title).
     title: &'static str,
-    /// Files besides `book-zh.toml` that the Chinese edition shares with the English one.
-    assets: &'static [&'static str],
 }
+
+/// Files besides `book-zh.toml` that every Chinese edition shares with the English one.
+const ZH_ASSETS: &[&str] = &[
+    "mermaid.min.js",
+    "mermaid-init.js",
+    "language-switcher.css",
+    "language-switcher.js",
+];
 
 const ZH_BOOKS: &[ZhBook] = &[
     ZhBook {
         slug: "async-book",
         title: "Async Rust：从 Future 到生产实践",
-        assets: &[
-            "mermaid.min.js",
-            "mermaid-init.js",
-            "language-switcher.css",
-            "language-switcher.js",
-        ],
     },
     ZhBook {
         slug: "rust-patterns-book",
         title: "Rust 模式与工程实践",
-        assets: &["mermaid.min.js", "mermaid-init.js"],
+    },
+    ZhBook {
+        slug: "engineering-book",
+        title: "Rust 工程实践：不止 cargo build",
+    },
+    ZhBook {
+        slug: "type-driven-correctness-book",
+        title: "Rust 类型驱动的正确性",
     },
 ];
 

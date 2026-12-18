@@ -1,12 +1,12 @@
 (function () {
+  // Shared by every book that has a Chinese edition: the Chinese pages sit in
+  // "zh/" next to the English ones and use the same chapter file names.
   function getInfo() {
     var path = window.location.pathname;
-    var marker = "/async-book/zh/";
-    var isZh = path.indexOf(marker) !== -1;
-    var chapter = "index.html";
+    var chapter = path.slice(path.lastIndexOf("/") + 1) || "index.html";
+    var dir = path.slice(0, path.lastIndexOf("/") + 1);
 
-    if (isZh) {
-      chapter = path.slice(path.indexOf(marker) + marker.length) || "index.html";
+    if (dir.slice(-4) === "/zh/") {
       return {
         current: "zh",
         enHref: "../" + chapter,
@@ -14,11 +14,6 @@
       };
     }
 
-    var base = "/async-book/";
-    var index = path.indexOf(base);
-    if (index !== -1) {
-      chapter = path.slice(index + base.length) || "index.html";
-    }
     return {
       current: "en",
       enHref: chapter,
@@ -27,7 +22,11 @@
   }
 
   function addSwitcher() {
-    var menu = document.getElementById("menu-bar");
+    // mdBook 0.5 puts the icon buttons in "#mdbook-menu-bar .right-buttons";
+    // "#menu-bar" is the menu bar of older mdBook versions.
+    var menu =
+      document.querySelector("#mdbook-menu-bar .right-buttons") ||
+      document.getElementById("menu-bar");
     if (!menu || document.querySelector(".language-switcher")) {
       return;
     }

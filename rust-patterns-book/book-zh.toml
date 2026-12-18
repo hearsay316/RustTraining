@@ -11,7 +11,8 @@ build-dir = "book-zh"
 git-repository-url = "https://github.com/microsoft/RustTraining"
 default-theme = "light"
 preferred-dark-theme = "ayu"
-additional-js = ["mermaid.min.js", "mermaid-init.js"]
+additional-css = ["language-switcher.css"]
+additional-js = ["mermaid.min.js", "mermaid-init.js", "language-switcher.js"]
 
 [preprocessor.mermaid]
 command = "mdbook-mermaid"

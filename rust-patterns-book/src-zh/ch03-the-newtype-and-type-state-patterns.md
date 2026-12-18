@@ -755,7 +755,7 @@ struct DiagController<S: SpiBus, C: ComPort, I: I3cBus, M: SmBus, G: GpioBus> {
 // 想加第 6 种总线，就得把每一处的 DiagController<S, C, I, M, G> 都改一遍。
 ```
 
-这种越滚越多的毛病，通常被称为**“泛型参数爆炸”（generic parameter explosion）**。它在 `impl` 块、函数参数和下游消费者之间不断累积——下游消费者（downstream consumer）就是“用到这个结构体的其他代码”。每一处都必须重复完整的参数列表。
+这种越滚越多的毛病，通常被称为 **“泛型参数爆炸”（generic parameter explosion）**。它在 `impl` 块、函数参数和下游消费者之间不断累积——下游消费者（downstream consumer）就是“用到这个结构体的其他代码”。每一处都必须重复完整的参数列表。
 
 ### 解决办法：Config Trait
 

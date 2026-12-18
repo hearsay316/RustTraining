@@ -12,9 +12,9 @@ The published site is a unified landing page plus seven mdBook outputs:
 - `csharp-book/` — Rust for C# Programmers
 - `python-book/` — Rust for Python Programmers
 - `async-book/` — Async Rust, with both English `src/` and Chinese `src-zh/`
-- `rust-patterns-book/` — Rust Patterns
-- `type-driven-correctness-book/` — Type-Driven Correctness
-- `engineering-book/` — Rust Engineering Practices
+- `rust-patterns-book/` — Rust Patterns, with both English `src/` and Chinese `src-zh/`
+- `type-driven-correctness-book/` — Type-Driven Correctness, with both English `src/` and Chinese `src-zh/`
+- `engineering-book/` — Rust Engineering Practices, with both English `src/` and Chinese `src-zh/`
 
 Each book has its own `book.toml`, `src/SUMMARY.md`, chapter markdown files, and Mermaid assets. The root README is bilingual English/Chinese and includes the public reading links and maintainer commands.
 
@@ -77,6 +77,6 @@ cargo test --package xtask <test_name>
 - Keep README-visible material bilingual where the surrounding section is bilingual.
 - Book content is standard mdBook markdown. Update the relevant `src/SUMMARY.md` when adding, removing, or renaming chapters.
 - Mermaid support is configured per book through `mdbook-mermaid` and the local Mermaid JS/init files.
-- The Async Rust book has language-switcher assets in addition to Mermaid assets; keep English and Chinese structure aligned when changing shared navigation or chapter organization.
-- The Chinese editions (`async-book/src-zh/`, `rust-patterns-book/src-zh/`) are written for readers with no computing background: an everyday analogy first, then the exact technical statement; every term is explained on first use in a `📖 名词解释` blockquote, analogies go in `💡 生活比喻` blockquotes, and one fixed analogy table keeps both books consistent. The full rules are in `ZH-TRANSLATION-STYLE.md`.
-- In the Chinese editions only prose and code comments may differ from the English source. Code, diagram structure, heading levels, the first-line chapter title, link targets and table shapes stay identical. After editing a Chinese chapter run `python scripts/check_zh_chapter.py <chapter.md>`; it compares with the committed version and must end with `RESULT: OK`.
+- Every book with a Chinese edition has language-switcher assets besides the Mermaid assets; the toggle works out the sibling chapter from the page URL (`<book>/zh/<chapter>` ↔ `<book>/<chapter>`), so it is not tied to a book slug. Keep English and Chinese structure aligned when changing shared navigation or chapter organization.
+- The Chinese editions (`async-book/src-zh/`, `rust-patterns-book/src-zh/`, `type-driven-correctness-book/src-zh/`, `engineering-book/src-zh/`) are written for readers with no computing background: an everyday analogy first, then the exact technical statement; every term is explained on first use in a `📖 名词解释` blockquote, analogies go in `💡 生活比喻` blockquotes, and one fixed analogy table keeps the books consistent. The full rules are in `ZH-TRANSLATION-STYLE.md`.
+- In the Chinese editions only prose, comments inside `rust` and C-family code blocks, and — when a chapter is translated from English — the chapter title may differ from the source. Code, diagram structure, heading levels, link targets and table shapes stay identical. After editing a Chinese chapter run `python scripts/check_zh_chapter.py <chapter.md>` (compares with the committed version), or `python scripts/check_zh_chapter.py <english.md> <chinese.md>` to compare an English chapter with its translation; it must end with `RESULT: OK`.

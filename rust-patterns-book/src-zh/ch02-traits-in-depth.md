@@ -1638,7 +1638,7 @@ Is the set of types closed (known at compile time)?
 >
 > 对照一下：厨房 = 实现 trait 的类型；菜谱 = 混入 trait（mixin trait）；备料单 = 父 trait，也就是原料 trait（比如 `HasI2c`）；做法 = 默认方法；验收标准 = 关联类型约束（比如 `type I2c: I2cBus`）；口味旋钮 = 关联类型。
 
-回到程序。Ruby 语言的程序员用**混入（mixin）**来组合行为：写下 `include SomeModule`，就把一个模块里的方法整个“注入”到一个类里。在 Rust 里，trait 配合**关联类型 + 默认方法 + 泛批实现**，也能做出同样的效果。不一样的地方有三点：
+回到程序。Ruby 语言的程序员用**混入**（mixin）来组合行为：写下 `include SomeModule`，就把一个模块里的方法整个“注入”到一个类里。在 Rust 里，trait 配合**关联类型 + 默认方法 + 泛批实现**，也能做出同样的效果。不一样的地方有三点：
 
 - 一切都在**编译时**解析——没有 `method_missing` 的意外；
 - 每个关联类型都是一个**旋钮**，可以改变默认方法产生的内容；

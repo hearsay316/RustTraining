@@ -10,14 +10,21 @@
   - 其他代码块（text、toml、json 等）的整个内容
   - mermaid 流程图的结构（只能改双引号里的文字，以及 graph / flowchart 的 |连线文字|）
   - 标题的数量和层级、每章第一行的章标题、链接地址、表格的行列数、HTML 标签
+    （英译中时章标题一起翻译，是唯一的例外）
+  - 加粗标记要能生效：加粗内容以标点开头或结尾时，外侧必须留一个空格，
+    否则构建后会把 ** 原样印在页面上
 最后一行是 RESULT: OK 才算通过。
 """
 import collections
 import re
 import subprocess
 import sys
+import unicodedata
 
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+CJK = re.compile(r"[\u4e00-\u9fff]")
+BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+ASCII_PUNCT = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 
 
 def parse(text):
@@ -153,6 +160,40 @@ def links(prose):
     return sorted(re.findall(r"\]\(([^)\s]+)", prose) + re.findall(r"^\s{0,3}\[[^\]]+\]:\s*(\S+)", prose, re.M))
 
 
+def is_punct(ch):
+    return ch != "" and (ch in ASCII_PUNCT or unicodedata.category(ch).startswith("P"))
+
+
+def is_letter(ch):
+    """既不是标点也不是空白的字符（汉字算）。"""
+    return ch != "" and not ch.isspace() and not is_punct(ch)
+
+
+def broken_bold(prose):
+    """数一数有多少处 **加粗** 渲染不出来。markdown 解析器只在加粗内容不以标点开头、
+    不以标点结尾时才把 ** 当成加粗标记，否则要求外侧紧挨着的是空格或标点。
+    中文句子词与词之间没有空格，“运行在**主机（host）**上”就会把星号原样印出来。"""
+    count = 0
+    for line in prose.split("\n"):
+        if "**" not in line:
+            continue
+        # 行内代码和链接地址里面的星号不是加粗标记
+        protected = [False] * len(line)
+        for pattern in (r"`[^`]*`", r"\]\([^)]*\)"):
+            for m in re.finditer(pattern, line):
+                for i in range(*m.span()):
+                    protected[i] = True
+        for m in BOLD_RE.finditer(line):
+            if protected[m.start()] or protected[m.end() - 1]:
+                continue
+            inner = m.group(1)
+            before = line[m.start() - 1] if m.start() else ""
+            after = line[m.end()] if m.end() < len(line) else ""
+            if (is_letter(before) and is_punct(inner[0])) or (is_punct(inner[-1]) and is_letter(after)):
+                count += 1
+    return count
+
+
 def check(orig, new):
     problems = []
     ob, op = parse(orig)
@@ -170,7 +211,10 @@ def check(orig, new):
         problems.append(f"标题的数量或层级变了：{headings(op)} -> {headings(np)}")
     first = lambda t: next((l for l in t.split("\n") if l.strip()), "")
     if first(orig).startswith("# ") and first(orig) != first(new):
-        problems.append("章标题变了")
+        # 英译中时章标题一起翻译；原本就是中文的标题不许改
+        translated = not CJK.search(first(orig)) and CJK.search(first(new))
+        if not translated:
+            problems.append("章标题变了")
     if links(op) != links(np):
         problems.append(f"链接地址变了：少了 {sorted(set(links(op)) - set(links(np)))}，多了 {sorted(set(links(np)) - set(links(op)))}")
     tags = lambda p: collections.Counter(re.findall(r"</?([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>", no_code(p)))
@@ -178,6 +222,9 @@ def check(orig, new):
         problems.append(f"HTML 标签变了：{dict(tags(op) - tags(np))} -> {dict(tags(np) - tags(op))}")
     if tables(op) != tables(np):
         problems.append("表格的数量或行列数变了")
+    broken = broken_bold(np)
+    if broken:
+        problems.append(f"有 {broken} 处 **加粗** 不会生效（加粗内容以标点开头或结尾时，外侧要留一个空格）")
     return problems
 
 
