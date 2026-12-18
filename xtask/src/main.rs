@@ -456,18 +456,63 @@ fn category_label(cat: &str) -> &str {
     }
 }
 
+fn category_label_zh(cat: &str) -> &str {
+    match cat {
+        "bridge" => "桥接",
+        "deep-dive" => "深入探索",
+        "advanced" => "高级",
+        "expert" => "专家",
+        "practices" => "工程实践",
+        _ => cat,
+    }
+}
+
+/// Chinese name of a book that has no Chinese edition yet; books with one use
+/// the title in [`ZH_BOOKS`].
+fn book_name_zh(slug: &str) -> Option<&'static str> {
+    match slug {
+        "c-cpp-book" => Some("写给 C/C++ 程序员的 Rust"),
+        "csharp-book" => Some("写给 C# 程序员的 Rust"),
+        "python-book" => Some("写给 Python 程序员的 Rust"),
+        _ => None,
+    }
+}
+
+/// One-line Chinese description of every book in `BOOKS`, keyed by slug.
+const BOOKS_DESC_ZH: &[(&str, &str)] = &[
+    ("c-cpp-book", "移动语义、RAII、FFI、嵌入式、no_std"),
+    ("csharp-book", "最适合 Swift、C#、Java 开发者"),
+    ("python-book", "从动态类型到静态类型，不受 GIL 限制的并发"),
+    ("async-book", "Tokio、流、取消安全"),
+    ("rust-patterns-book", "Pin、分配器、无锁结构、unsafe"),
+    (
+        "type-driven-correctness-book",
+        "类型状态、幻影类型、能力令牌",
+    ),
+    ("engineering-book", "构建脚本、交叉编译、代码覆盖率、CI/CD"),
+];
+
+fn book_desc_zh(slug: &str) -> &'static str {
+    BOOKS_DESC_ZH
+        .iter()
+        .find(|&&(s, _)| s == slug)
+        .map(|&(_, desc)| desc)
+        .unwrap_or("")
+}
+
 /// Links to a book's packaged files, when `BOOKS_RELEASE_URL` says where they
 /// are published (the release workflow sets it for the deployed site).
 fn download_links(slug: &str, release: Option<&str>) -> String {
     let Some(base) = release else {
         return String::new();
     };
+    // The labels are kept on one line so a narrow card never breaks "中文版" apart.
     let mut links = format!(
-        r#"<p class="downloads">下载 / Download：<a href="{base}/{slug}.epub">EPUB</a> · <a href="{base}/{slug}.pdf">PDF</a>"#
+        r#"<p class="downloads"><span class="nb">下载 / Download：英文版</span> <a href="{base}/{slug}.epub">EPUB</a> · <a href="{base}/{slug}.pdf">PDF</a>"#
     );
     if zh_book(slug).is_some() {
         links.push_str(&format!(
-            r#" ｜ 中文版：<a href="{base}/{slug}-zh.epub">EPUB</a> · <a href="{base}/{slug}-zh.pdf">PDF</a>"#
+            r#" <span class="nb">｜ 中文版</span> <a href="{base}/{slug}-zh.epub">EPUB</a> · <a href="{base}/{slug}-zh.pdf">PDF</a>"#
         ));
     }
     links.push_str("</p>");
@@ -479,17 +524,23 @@ fn write_landing_page(site: &Path) {
     let cards: String = BOOKS
         .iter()
         .map(|&(slug, title, desc, cat)| {
-            let label = category_label(cat);
+            let label = format!("{} · {}", category_label_zh(cat), category_label(cat));
             let downloads = download_links(slug, release.as_deref());
+            let zh_title = zh_book(slug)
+                .map(|book| book.title)
+                .or_else(|| book_name_zh(slug))
+                .unwrap_or(title);
             let header = format!(
-                r#"<h2>{title} <span class="label">{label}</span></h2>
-      <p>{desc}</p>"#
+                r#"<h2>{zh_title} <span class="label">{label}</span></h2>
+      <p class="en-title">{title} &mdash; {desc}</p>
+      <p>{}</p>"#,
+                book_desc_zh(slug)
             );
             if zh_book(slug).is_some() {
                 format!(
                     r#"    <div class="card cat-{cat}">
       {header}
-      <p class="links"><a href="{slug}/">English</a><a href="{slug}/zh/">中文</a></p>
+      <p class="links"><a href="{slug}/zh/">阅读中文版</a><a href="{slug}/">Read in English</a></p>
       {downloads}
     </div>"#
                 )
@@ -498,13 +549,14 @@ fn write_landing_page(site: &Path) {
                 format!(
                     r#"    <a class="card cat-{cat}" href="{slug}/">
       {header}
+      <p class="links"><span class="go">在线阅读（英文）</span><span class="note">中文版暂无</span></p>
     </a>"#
                 )
             } else {
                 format!(
                     r#"    <div class="card cat-{cat}">
       {header}
-      <p class="links"><a href="{slug}/">Read / 阅读</a></p>
+      <p class="links"><a href="{slug}/">在线阅读（英文）</a><span class="note">中文版暂无</span></p>
       {downloads}
     </div>"#
                 )
@@ -515,11 +567,11 @@ fn write_landing_page(site: &Path) {
 
     let html = format!(
         r##"<!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Rust Training Books</title>
+  <title>Rust 培训书籍 · Rust Training Books</title>
   <style>
     :root {{
       --bg: #1a1a2e;
@@ -535,7 +587,8 @@ fn write_landing_page(site: &Path) {
     }}
     * {{ margin: 0; padding: 0; box-sizing: border-box; }}
     body {{
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, 'PingFang SC',
+        'Microsoft YaHei', 'Noto Sans CJK SC', 'Hiragino Sans GB', sans-serif;
       background: var(--bg);
       color: var(--text);
       min-height: 100vh;
@@ -546,6 +599,7 @@ fn write_landing_page(site: &Path) {
     }}
     h1 {{ font-size: 2.5rem; margin-bottom: 0.5rem; }}
     h1 span {{ color: var(--accent); }}
+    h1 .en {{ color: var(--muted); font-size: 0.5em; font-weight: 500; margin-left: 0.7rem; white-space: nowrap; }}
     .subtitle {{ color: var(--muted); font-size: 1.1rem; margin-bottom: 1.2rem; }}
 
     /* Legend */
@@ -585,10 +639,13 @@ fn write_landing_page(site: &Path) {
     }}
     .card h2 {{ font-size: 1.2rem; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }}
     .card p  {{ color: var(--muted); font-size: 0.9rem; line-height: 1.4; }}
-    .card .links {{ display: flex; gap: 0.75rem; margin-top: 0.9rem; }}
-    .card .links a {{ color: var(--accent); font-weight: 600; text-decoration: none; }}
+    .card .en-title {{ font-size: 0.78rem; margin-bottom: 0.3rem; color: color-mix(in srgb, var(--muted) 75%, transparent); }}
+    .card .links {{ display: flex; gap: 0.75rem; margin-top: 0.9rem; align-items: baseline; flex-wrap: wrap; }}
+    .card .links a, .card .links .go {{ color: var(--accent); font-weight: 600; text-decoration: none; }}
     .card .links a:hover {{ text-decoration: underline; }}
+    .card .links .note {{ color: var(--muted); font-size: 0.8rem; }}
     .card .downloads {{ color: var(--muted); font-size: 0.85rem; margin-top: 0.6rem; }}
+    .card .downloads .nb {{ white-space: nowrap; }}
     .card .downloads a {{ color: var(--accent); text-decoration: none; }}
     .card .downloads a:hover {{ text-decoration: underline; }}
 
@@ -601,7 +658,7 @@ fn write_landing_page(site: &Path) {
 
     /* Label pill */
     .label {{
-      font-size: 0.55rem; font-weight: 700; letter-spacing: 0.08em;
+      font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em;
       text-transform: uppercase; padding: 0.15em 0.55em;
       border-radius: 4px; white-space: nowrap; flex-shrink: 0;
       color: var(--bg); background: var(--stripe);
@@ -611,21 +668,21 @@ fn write_landing_page(site: &Path) {
   </style>
 </head>
 <body>
-  <h1>🦀 <span>Rust</span> Training Books</h1>
-  <p class="subtitle">Pick the guide that matches your background</p>
+  <h1>🦀 <span>Rust</span> 培训书籍 <span class="en">Rust Training Books</span></h1>
+  <p class="subtitle">选一本符合你背景的书 · Pick the guide that matches your background</p>
 
   <div class="legend">
-    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-bridge)"></span> Bridge &mdash; learn Rust from another language</span>
-    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-deep-dive)"></span> Deep Dive</span>
-    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-advanced)"></span> Advanced</span>
-    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-expert)"></span> Expert</span>
-    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-practices)"></span> Practices</span>
+    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-bridge)"></span> 桥接 Bridge：从另一门语言转来学 Rust</span>
+    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-deep-dive)"></span> 深入探索 Deep Dive</span>
+    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-advanced)"></span> 高级 Advanced</span>
+    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-expert)"></span> 专家 Expert</span>
+    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-practices)"></span> 工程实践 Practices</span>
   </div>
 
   <div class="grid">
 {cards}
   </div>
-  <footer>Built with <a href="https://rust-lang.github.io/mdBook/" style="color:var(--accent)">mdBook</a></footer>
+  <footer>用 <a href="https://rust-lang.github.io/mdBook/" style="color:var(--accent)">mdBook</a> 构建 · Built with mdBook</footer>
 </body>
 </html>
 "##
