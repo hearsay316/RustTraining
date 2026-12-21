@@ -10,27 +10,30 @@
 # release refreshed instead of a second one. The first run after this scheme
 # starts keeps the build that the old "books-latest" release held as v1.
 #
+# Versions are read from the tags of the checkout, so it has to carry the
+# whole history (fetch-depth: 0). Only release commands and plain git pushes
+# talk to GitHub: the workflow token was refused by other endpoints.
+#
 # Needs gh (a GitHub runner has it) and these variables:
 #   GH_TOKEN         token with permission to create tags and releases
 #   GH_REPOSITORY    <owner>/<repo>
 #   GH_SHA           the commit that was built
 #   GH_SERVER_URL    optional, https://github.com by default
-set -euo pipefail
+#
+# -x makes the CI log name the command that failed.
+set -euxo pipefail
 
 : "${GH_TOKEN:?GH_TOKEN is required}"
 : "${GH_REPOSITORY:?GH_REPOSITORY is required}"
 : "${GH_SHA:?GH_SHA is required}"
 server="${GH_SERVER_URL:-https://github.com}"
 
-api() { gh api "repos/$GH_REPOSITORY/$1" "${@:2}"; }
-
 # The commit a tag points at, or nothing when there is no such tag.
-tag_sha() { api "git/ref/tags/$1" --jq .object.sha 2>/dev/null || true; }
+tag_sha() { git rev-parse -q --verify "refs/tags/$1^{commit}" 2>/dev/null || true; }
 
 # The numbers of the versions published so far, lowest first.
 version_numbers() {
-  gh release list --limit 200 --json tagName --jq '.[].tagName' \
-    | sed -n 's/^v\([0-9]\{1,\}\)$/\1/p' | sort -n
+  git tag --list 'v[0-9]*' | sed -n 's/^v\([0-9]\{1,\}\)$/\1/p' | sort -n
 }
 
 # The version tag that points at the given commit, if there is one.
@@ -47,7 +50,7 @@ version_of() {
 
 # Release notes. $1 is "version" (lists the commits made since the previous
 # one), "kept" (the build archived from "books-latest"; it lists no files,
-# because dist/ holds the new build) or "latest"; $2 is the commit built.
+# because dist/ holds the new build) or nothing; $2 is the commit built.
 write_notes() {
   local base="$server/$GH_REPOSITORY/releases/download/$tag" commit="$2"
   {
@@ -88,10 +91,26 @@ latest_sha="$(tag_sha books-latest)"
 if [ -n "$latest_sha" ] && [ "$latest_sha" != "$GH_SHA" ] && ! version_of "$latest_sha" >/dev/null; then
   tag="v$next"
   version="$tag"
-  api git/refs -f ref="refs/tags/$tag" -f sha="$latest_sha" --silent
   write_notes kept "$latest_sha" > notes-kept.md
-  gh release edit books-latest --tag "$tag" --title "$tag" --notes-file notes-kept.md
-  api git/refs/tags/books-latest -X DELETE --silent
+  # Preferred: leave the uploaded files where they are and give the old release
+  # the new tag. Fallback: download them and publish them as a new release.
+  kept=no
+  if git tag "$tag" "$latest_sha" && git push origin "refs/tags/$tag"; then
+    if gh release edit books-latest --tag "$tag" --title "$tag" --notes-file notes-kept.md; then
+      kept=yes
+      git push origin ":refs/tags/books-latest" || echo "the old books-latest tag is still there, which does no harm"
+    else
+      git push origin ":refs/tags/$tag" || true
+    fi
+  fi
+  if [ "$kept" = no ]; then
+    rm -rf old
+    mkdir old
+    gh release download books-latest --dir old
+    gh release create "$tag" --target "$latest_sha" --title "$tag" \
+      --notes-file notes-kept.md old/*
+    gh release delete books-latest --yes --cleanup-tag
+  fi
   echo "kept the previous build as $tag"
   next=$((next + 1))
 fi
@@ -107,8 +126,7 @@ fi
 version="$tag"
 previous="v$(( ${tag#v} - 1 ))"
 previous_commit="$(tag_sha "$previous")"
-# The notes list the commits since then, which needs that commit locally.
-if [ -z "$previous_commit" ] || ! git cat-file -e "$previous_commit^{commit}" 2>/dev/null; then
+if [ -z "$previous_commit" ]; then
   previous=""
 fi
 
