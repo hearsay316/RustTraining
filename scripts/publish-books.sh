@@ -9,18 +9,18 @@
 # A run is safe to repeat: a commit that already has a version gets that
 # release refreshed instead of a second one.
 #
-# The first run after this scheme started keeps the build that the old
-# "books-latest" release held: its files are downloaded and published again
-# under a version tag. GitHub refuses to let the workflow token create a tag
-# on an older commit (it says the App may not update workflow files), so that
-# tag has to be pushed by a person beforehand; the script says so and stops
-# before deleting anything when it is missing.
-#
 # Versions are read from the tags of the checkout, so it has to carry the
 # whole history (fetch-depth: 0).
 #
+# The workflow token may only publish for the commit that was built: GitHub
+# refuses to let it create a tag or a release for an older commit when the
+# workflow files differ ("Resource not accessible by integration"). A release
+# for an older commit, such as the version 1 that replaced the old
+# "books-latest" release, is therefore renamed by a person beforehand; the
+# script stops while that release still exists.
+#
 # Needs gh (a GitHub runner has it) and these variables:
-#   GH_TOKEN         token with permission to create releases on the newest commit
+#   GH_TOKEN         token with permission to create releases
 #   GH_REPOSITORY    <owner>/<repo>
 #   GH_SHA           the commit that was built
 #   GH_SERVER_URL    optional, https://github.com by default
@@ -63,67 +63,43 @@ released_version_of() {
   echo "$tag"
 }
 
-# Release notes. $1 is "version" (lists the commits made since the previous
-# one), "kept" (the build archived from "books-latest"; it lists no files,
-# because dist/ holds the new build) or nothing; $2 is the commit built.
+# Release notes, with the commits made since the previous version.
 write_notes() {
-  local base="$server/$GH_REPOSITORY/releases/download/$tag" commit="$2"
+  local base="$server/$GH_REPOSITORY/releases/download/$tag"
   {
     echo "- 版本：\`$version\`"
-    if [ "$1" = "kept" ]; then
-      echo "- 保留时间：\`$(date -u '+%Y-%m-%d %H:%M UTC')\`"
-    else
-      echo "- 构建时间：\`$(date -u '+%Y-%m-%d %H:%M UTC')\`"
-    fi
-    echo "- 对应提交：\`$commit\`"
-    if [ "$1" = "version" ] && [ -n "$previous" ]; then
+    echo "- 构建时间：\`$(date -u '+%Y-%m-%d %H:%M UTC')\`"
+    echo "- 对应提交：\`$GH_SHA\`"
+    if [ -n "$previous" ]; then
       echo
       echo "相对上一版（$previous）的改动："
       echo
-      git log --no-merges --format='- `%h` %s' "$previous_commit..$commit" | head -20
+      git log --no-merges --format='- `%h` %s' "$previous_commit..$GH_SHA" | head -20
     fi
     echo
-    echo "中文版的文件名带 \`-zh\`，例如 \`async-book-zh.pdf\`。"
-    if [ "$1" != "kept" ]; then
-      echo
-      echo "| 文件 | 大小 |"
-      echo "|---|---|"
-      local file name mb
-      for file in dist/*.epub dist/*.pdf; do
-        name="$(basename "$file")"
-        mb=$(( ($(stat -c %s "$file") + 999999) / 1000000 ))
-        echo "| [$name]($base/$name) | ${mb} MB |"
-      done
-    fi
+    echo "中文版的文件名带 \`-zh\`，例如 \`async-book-zh.pdf\`。全部版本都在 [Releases]($server/$GH_REPOSITORY/releases) 页面。"
+    echo
+    echo "| 文件 | 大小 |"
+    echo "|---|---|"
+    local file name mb
+    for file in dist/*.epub dist/*.pdf; do
+      name="$(basename "$file")"
+      mb=$(( ($(stat -c %s "$file") + 999999) / 1000000 ))
+      echo "| [$name]($base/$name) | ${mb} MB |"
+    done
   }
 }
 
-# 1. Keep the build that the old "books-latest" release holds, unless it is
-#    this very commit or was already published as a version.
-last="$(version_numbers | tail -1)"
-next=$(( ${last:-0} + 1 ))
-latest_sha="$(tag_sha books-latest)"
-if [ -n "$latest_sha" ] && [ "$latest_sha" != "$GH_SHA" ]; then
-  old="$(tag_of "$latest_sha" || true)"
-  if [ -z "$old" ] || ! has_release "$old"; then
-    tag="${old:-v$next}"
-    version="$tag"
-    write_notes kept "$latest_sha" > notes-kept.md
-    rm -rf old
-    mkdir old
-    gh release download books-latest --dir old
-    if ! gh release create "$tag" --target "$latest_sha" --title "$tag" \
-      --notes-file notes-kept.md old/*; then
-      echo "::error::GitHub refused to publish $tag for commit $latest_sha. Push the tag yourself (git tag $tag $latest_sha && git push origin $tag), then run the workflow again. Nothing was deleted."
-      exit 1
-    fi
-    gh release delete books-latest --yes --cleanup-tag
-    echo "kept the previous build as $tag"
-    next=$(( ${tag#v} + 1 ))
-  fi
+# 1. Versioning started on top of a rolling "books-latest" release. A person
+#    renames that release to its version tag; until then nothing is published.
+if gh release view books-latest >/dev/null 2>&1; then
+  echo "::error::The release \"books-latest\" still exists. Rename it to its version tag first (on GitHub: edit the release, set the tag and the title to v1), then run the workflow again."
+  exit 1
 fi
 
 # 2. This build: the version it already has (a repeated run), or the next one.
+last="$(version_numbers | tail -1)"
+next=$(( ${last:-0} + 1 ))
 tag="$(released_version_of "$GH_SHA" || true)"
 if [ -z "$tag" ]; then
   tag="v$next"
@@ -140,7 +116,7 @@ fi
 
 # 3. The release. A new version becomes the "Latest" one; refreshing an older
 #    version leaves "Latest" where it is.
-write_notes version "$GH_SHA" > notes.md
+write_notes > notes.md
 if has_release "$tag"; then
   gh release edit "$tag" --notes-file notes.md
   gh release upload "$tag" dist/*.epub dist/*.pdf --clobber
