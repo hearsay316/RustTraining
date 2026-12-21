@@ -7,15 +7,20 @@
 #   https://github.com/<owner>/<repo>/releases/latest/download/<slug>[-zh].pdf
 #
 # A run is safe to repeat: a commit that already has a version gets that
-# release refreshed instead of a second one. The first run after this scheme
-# starts keeps the build that the old "books-latest" release held as v1.
+# release refreshed instead of a second one.
+#
+# The first run after this scheme started keeps the build that the old
+# "books-latest" release held: its files are downloaded and published again
+# under a version tag. GitHub refuses to let the workflow token create a tag
+# on an older commit (it says the App may not update workflow files), so that
+# tag has to be pushed by a person beforehand; the script says so and stops
+# before deleting anything when it is missing.
 #
 # Versions are read from the tags of the checkout, so it has to carry the
-# whole history (fetch-depth: 0). Only release commands and plain git pushes
-# talk to GitHub: the workflow token was refused by other endpoints.
+# whole history (fetch-depth: 0).
 #
 # Needs gh (a GitHub runner has it) and these variables:
-#   GH_TOKEN         token with permission to create tags and releases
+#   GH_TOKEN         token with permission to create releases on the newest commit
 #   GH_REPOSITORY    <owner>/<repo>
 #   GH_SHA           the commit that was built
 #   GH_SERVER_URL    optional, https://github.com by default
@@ -31,13 +36,15 @@ server="${GH_SERVER_URL:-https://github.com}"
 # The commit a tag points at, or nothing when there is no such tag.
 tag_sha() { git rev-parse -q --verify "refs/tags/$1^{commit}" 2>/dev/null || true; }
 
-# The numbers of the versions published so far, lowest first.
+# The numbers of the versions that exist as tags, lowest first.
 version_numbers() {
   git tag --list 'v[0-9]*' | sed -n 's/^v\([0-9]\{1,\}\)$/\1/p' | sort -n
 }
 
+has_release() { gh release view "$1" >/dev/null 2>&1; }
+
 # The version tag that points at the given commit, if there is one.
-version_of() {
+tag_of() {
   local n
   for n in $(version_numbers); do
     if [ "$(tag_sha "v$n")" = "$1" ]; then
@@ -46,6 +53,14 @@ version_of() {
     fi
   done
   return 1
+}
+
+# The version that was published from the given commit, if any.
+released_version_of() {
+  local tag
+  tag="$(tag_of "$1" || true)"
+  [ -n "$tag" ] && has_release "$tag" || return 1
+  echo "$tag"
 }
 
 # Release notes. $1 is "version" (lists the commits made since the previous
@@ -83,40 +98,33 @@ write_notes() {
   }
 }
 
-# 1. Keep the build that the old "books-latest" release holds, unless it
-#    already is a version or is this very commit.
+# 1. Keep the build that the old "books-latest" release holds, unless it is
+#    this very commit or was already published as a version.
 last="$(version_numbers | tail -1)"
 next=$(( ${last:-0} + 1 ))
 latest_sha="$(tag_sha books-latest)"
-if [ -n "$latest_sha" ] && [ "$latest_sha" != "$GH_SHA" ] && ! version_of "$latest_sha" >/dev/null; then
-  tag="v$next"
-  version="$tag"
-  write_notes kept "$latest_sha" > notes-kept.md
-  # Preferred: leave the uploaded files where they are and give the old release
-  # the new tag. Fallback: download them and publish them as a new release.
-  kept=no
-  if git tag "$tag" "$latest_sha" && git push origin "refs/tags/$tag"; then
-    if gh release edit books-latest --tag "$tag" --title "$tag" --notes-file notes-kept.md; then
-      kept=yes
-      git push origin ":refs/tags/books-latest" || echo "the old books-latest tag is still there, which does no harm"
-    else
-      git push origin ":refs/tags/$tag" || true
-    fi
-  fi
-  if [ "$kept" = no ]; then
+if [ -n "$latest_sha" ] && [ "$latest_sha" != "$GH_SHA" ]; then
+  old="$(tag_of "$latest_sha" || true)"
+  if [ -z "$old" ] || ! has_release "$old"; then
+    tag="${old:-v$next}"
+    version="$tag"
+    write_notes kept "$latest_sha" > notes-kept.md
     rm -rf old
     mkdir old
     gh release download books-latest --dir old
-    gh release create "$tag" --target "$latest_sha" --title "$tag" \
-      --notes-file notes-kept.md old/*
+    if ! gh release create "$tag" --target "$latest_sha" --title "$tag" \
+      --notes-file notes-kept.md old/*; then
+      echo "::error::GitHub refused to publish $tag for commit $latest_sha. Push the tag yourself (git tag $tag $latest_sha && git push origin $tag), then run the workflow again. Nothing was deleted."
+      exit 1
+    fi
     gh release delete books-latest --yes --cleanup-tag
+    echo "kept the previous build as $tag"
+    next=$(( ${tag#v} + 1 ))
   fi
-  echo "kept the previous build as $tag"
-  next=$((next + 1))
 fi
 
 # 2. This build: the version it already has (a repeated run), or the next one.
-tag="$(version_of "$GH_SHA" || true)"
+tag="$(released_version_of "$GH_SHA" || true)"
 if [ -z "$tag" ]; then
   tag="v$next"
   echo "publishing $tag"
@@ -133,7 +141,7 @@ fi
 # 3. The release. A new version becomes the "Latest" one; refreshing an older
 #    version leaves "Latest" where it is.
 write_notes version "$GH_SHA" > notes.md
-if gh release view "$tag" >/dev/null 2>&1; then
+if has_release "$tag"; then
   gh release edit "$tag" --notes-file notes.md
   gh release upload "$tag" dist/*.epub dist/*.pdf --clobber
 else
