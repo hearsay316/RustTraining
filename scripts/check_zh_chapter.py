@@ -8,12 +8,14 @@
 只允许“讲法”变化，下面这些必须原样保留：
   - 代码块的数量、顺序、语言标记；rust / csharp 代码块里除注释外的每一个字符
   - 其他代码块（text、toml、json 等）的整个内容
-  - mermaid 流程图的结构（只能改双引号里的文字，以及 graph / flowchart 的 |连线文字|）
+  - mermaid 流程图的结构（只能改双引号里的文字，以及 graph / flowchart 的 |连线文字|；
+    时序图和状态图里冒号后面的说明文字、participant … as 后面的名字也可以翻译）
   - 标题的数量和层级、每章第一行的章标题、链接地址、表格的行列数、HTML 标签
     （英译中时章标题一起翻译，是唯一的例外）
   - 加粗标记要能生效：加粗内容以标点开头或结尾时，外侧必须留一个空格，
     否则构建后会把 ** 原样印在页面上
-最后一行是 RESULT: OK 才算通过。
+最后是 RESULT: OK 才算通过。另外会打印两条不影响结果的提醒：新稿正文里找不到的数字
+（确认没有漏译），以及中英文稿的篇幅比例（改写规范建议不超过 1.7）。
 """
 import collections
 import re
@@ -126,6 +128,39 @@ def code_norm(body, info):
     return " ".join(body.split())
 
 
+SEQ_HEADER = re.compile(r"^\s*(participant|actor)\s+\S+\s+as\s+(.*)$", re.I)
+SEQ_BLOCK = re.compile(r"^\s*(loop|alt|else|opt|par|and|break|critical|option|rect|box|title)\b\s*(.*)$", re.I)
+STATE_NOTE_START = re.compile(r"^\s*note\s+(right|left)\s+of\s+\S+\s*$", re.I)
+
+
+def sequence_line(line):
+    """时序图的一行：说明文字换成 §，其余（参与者编号、箭头、关键字）留着。"""
+    m = SEQ_HEADER.match(line)
+    if m:
+        return f"{m.group(1).lower()} §"
+    if ":" in line:
+        return line.split(":", 1)[0] + ":§"
+    m = SEQ_BLOCK.match(line)
+    if m:
+        return m.group(1).lower() + (" §" if m.group(2).strip() else "")
+    return line
+
+
+def state_line(line, in_note):
+    """状态图的一行：连线上的说明文字换成 §。返回 (这一行, 是否在多行注释里)。"""
+    s = line.strip()
+    if in_note:
+        return "§", not re.match(r"^end\s+note$", s, re.I)
+    if STATE_NOTE_START.match(line):
+        return "§", True
+    if "-->" in line:
+        return re.sub(r"(-->[^:]*?):.*$", r"\1:§", line, count=1), False
+    m = re.match(r"^\s*(title|description)\b\s*(.*)$", line, re.I)
+    if m:
+        return m.group(1).lower() + (" §" if m.group(2).strip() else ""), False
+    return line, False
+
+
 def mermaid_norm(body):
     """把流程图里的文字抹掉，只留下结构。"""
     kind = body.strip().split("\n", 1)[0].strip().lower()
@@ -134,7 +169,20 @@ def mermaid_norm(body):
     s = "\n".join(l for l in s.splitlines() if not l.strip().startswith("%%"))
     if kind.startswith(("graph", "flowchart")):
         s = re.sub(r"\|[^|]*\|", "|§|", s)
+    elif kind.startswith("sequencediagram"):
+        s = "\n".join(sequence_line(l) for l in s.splitlines())
+    elif kind.startswith("statediagram"):
+        out, in_note = [], False
+        for l in s.splitlines():
+            l, in_note = state_line(l, in_note)
+            out.append(l)
+        s = "\n".join(out)
     return " ".join(s.split())
+
+
+def numbers(prose):
+    """正文里出现的数字（代码块和行内代码里的不算）。"""
+    return set(re.findall(r"\d+(?:[.,:]\d+)*", no_code(prose)))
 
 
 def no_code(prose):
@@ -242,6 +290,12 @@ def main(argv):
     orig, new = orig.replace("\r\n", "\n"), new.replace("\r\n", "\n")
     print(f"行数 {orig.count(chr(10))} -> {new.count(chr(10))}，字数 {len(orig)} -> {len(new)}")
     problems = check(orig, new)
+    lost = sorted(numbers(parse(orig)[1]) - numbers(parse(new)[1]), key=lambda n: (len(n), n))
+    if lost:
+        shown = "、".join(lost[:30]) + ("……" if len(lost) > 30 else "")
+        print(f"提醒：这 {len(lost)} 个数字原稿正文里有、新稿正文里没找到，请确认不是漏译：{shown}")
+    if len(new) / max(1, len(orig)) > 1.7:
+        print(f"提醒：篇幅比例 {len(new) / max(1, len(orig)):.2f}（改写规范建议不超过 1.7），看看有没有重复的讲解可以精简")
     print("RESULT: OK" if not problems else "RESULT: PROBLEMS")
     for p in problems:
         print("  -", p)

@@ -17,7 +17,7 @@
 <div style="background-color: #d9d9d9; padding: 16px; border-radius: 6px; color: #000000;">
 
 **📖 Read online / 在线阅读：** **[https://hearsay316.github.io/RustTraining](https://hearsay316.github.io/RustTraining/)**  
-**📥 Download EPUB / PDF / 下载电子书（EPUB、PDF）：** **[Releases](https://github.com/hearsay316/RustTraining/releases/tag/books-latest)**
+**📥 Download EPUB / PDF / 下载电子书（EPUB、PDF）：** **[Releases](https://github.com/hearsay316/RustTraining/releases/latest)**（最新版 / latest · [全部版本](https://github.com/hearsay316/RustTraining/releases) / earlier versions）
 
 Chinese editions, written for beginners / 中文版（面向零基础读者）:  
 [异步 Rust / Async Rust](https://hearsay316.github.io/RustTraining/async-book/zh/) · [Rust 模式与工程实践 / Rust Patterns](https://hearsay316.github.io/RustTraining/rust-patterns-book/zh/) · [Rust 工程实践 / Rust Engineering Practices](https://hearsay316.github.io/RustTraining/engineering-book/zh/) · [Rust 类型驱动的正确性 / Type-Driven Correctness](https://hearsay316.github.io/RustTraining/type-driven-correctness-book/zh/) · [写给 Python 程序员的 Rust / Rust for Python Programmers](https://hearsay316.github.io/RustTraining/python-book/zh/) · [写给 C/C++ 程序员的 Rust / Rust for C/C++ Programmers](https://hearsay316.github.io/RustTraining/c-cpp-book/zh/) · [写给 C# 程序员的 Rust / Rust for C# Programmers](https://hearsay316.github.io/RustTraining/csharp-book/zh/)
@@ -177,12 +177,12 @@ Two workflows publish the books when changes are pushed to `main` or `feat/toCN`
 
 - **Web site** — `.github/workflows/pages.yml` deploys the site to GitHub Pages, and the landing page links to the packaged files.  
   **网页** — `.github/workflows/pages.yml` 把站点发布到 GitHub Pages，首页上有电子书的下载链接。
-- **EPUB and PDF** — `.github/workflows/books.yml` rebuilds every book and replaces the files attached to the `books-latest` release, so these addresses always serve the newest build:  
-  **EPUB 和 PDF** — `.github/workflows/books.yml` 重新打包所有书，并替换 `books-latest` 这个 Release 里的文件，所以下面的地址永远是最新版：
+- **EPUB and PDF** — `.github/workflows/books.yml` rebuilds every book and publishes the files as a new versioned release each time (`v1`, `v2`, … all stay downloadable on the Releases page), and the newest one is marked "Latest", so these addresses always serve the newest build:  
+  **EPUB 和 PDF** — `.github/workflows/books.yml` 重新打包所有书，每次都发一个新的版本（`v1`、`v2`……旧版本一直保留在 Releases 页面，可以下载），最新的一版标着 "Latest"，所以下面的地址永远是最新版：
 
   ```
-  https://github.com/<owner>/<repo>/releases/download/books-latest/<slug>.pdf
-  https://github.com/<owner>/<repo>/releases/download/books-latest/<slug>-zh.epub
+  https://github.com/<owner>/<repo>/releases/latest/download/<slug>.pdf
+  https://github.com/<owner>/<repo>/releases/latest/download/<slug>-zh.epub
   ```
 
 On a fork, enable Actions under the **Actions** tab and set **Settings → Pages → Source** to "GitHub Actions" once.  
