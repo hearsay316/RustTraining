@@ -49,10 +49,11 @@ jobs:
 
       - name: Build documentation
         # With BOOKS_RELEASE_URL set, the landing page links to the EPUB and
-        # PDF files published by books.yml.
+        # PDF files published by books.yml. "releases/latest" is the release
+        # marked Latest, so the links follow every new version.
         run: cargo xtask deploy
         env:
-          BOOKS_RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/books-latest
+          BOOKS_RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/latest/download
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
