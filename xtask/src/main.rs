@@ -35,6 +35,12 @@ const BOOKS: &[(&str, &str, &str, &str)] = &[
         "bridge",
     ),
     (
+        "javascript-book",
+        "Rust for JavaScript Programmers",
+        "GC'd event loop → ownership, threads, futures",
+        "bridge",
+    ),
+    (
         "async-book",
         "Async Rust: From Futures to Production",
         "Tokio, streams, cancellation safety",
@@ -540,6 +546,10 @@ const BOOKS_DESC_ZH: &[(&str, &str)] = &[
     ("c-cpp-book", "移动语义、RAII、FFI、嵌入式、no_std"),
     ("csharp-book", "最适合 Swift、C#、Java 开发者"),
     ("python-book", "从动态类型到静态类型，不受 GIL 限制的并发"),
+    (
+        "javascript-book",
+        "垃圾回收、单线程事件循环 → 所有权、线程、Future",
+    ),
     ("async-book", "Tokio、流、取消安全"),
     ("rust-patterns-book", "Pin、分配器、无锁结构、unsafe"),
     (
@@ -1095,6 +1105,10 @@ const ZH_BOOKS: &[ZhBook] = &[
     ZhBook {
         slug: "csharp-book",
         title: "写给 C# 程序员的 Rust",
+    },
+    ZhBook {
+        slug: "javascript-book",
+        title: "写给 JavaScript 程序员的 Rust",
     },
 ];
 

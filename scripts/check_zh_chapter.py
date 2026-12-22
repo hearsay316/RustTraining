@@ -6,7 +6,7 @@
     python scripts/check_zh_chapter.py 原文.md 改写后.md            # 比较两个文件
 
 只允许“讲法”变化，下面这些必须原样保留：
-  - 代码块的数量、顺序、语言标记；rust / csharp 代码块里除注释外的每一个字符
+  - 代码块的数量、顺序、语言标记；rust / csharp / js / ts 等代码块里除注释外的每一个字符
   - 其他代码块（text、toml、json 等）的整个内容
   - mermaid 流程图的结构（只能改双引号里的文字，以及 graph / flowchart 的 |连线文字|；
     时序图和状态图里冒号后面的说明文字、participant … as 后面的名字也可以翻译）
@@ -123,7 +123,7 @@ def code_norm(body, info):
     lang = info.split(",")[0].strip().lower()
     if lang == "rust":
         return strip_comments(body, "rust")
-    if lang in ("csharp", "c", "cpp", "java", "js", "javascript", "go", "kotlin", "swift"):
+    if lang in ("csharp", "c", "cpp", "java", "js", "javascript", "ts", "typescript", "go", "kotlin", "swift"):
         return strip_comments(body, "c")
     return " ".join(body.split())
 
