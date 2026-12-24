@@ -8,7 +8,7 @@
 > - **错误处理（error handling）**：程序出了岔子时该怎么办。比如用户输入的不是数字、要读的文件不存在、网络连不上。
 > - **错误类型（error type）**：用来表示“出了什么错”的那一种值。Rust 的函数（function）失败时，交回来的就是一个这种类型的值。
 > - **异常（exception）**：JavaScript 报告错误的办法。代码遇到问题，就抛出一个错误对象（object），程序从那一行跳出去，跳到专门接它的地方。
-> - **抛出（throw）**：把一个错误交出去的动作，好比喊一声“出错了！”，然后停下手里的事。
+> - **抛出异常（throw）**：把错误交出去的动作，好比喊一声“出错了！”，然后停下手里的事。
 > - **`try` / `catch` / `finally`**：JavaScript 处理异常的三个关键字。`try` 里放着可能出事的代码；`catch` 接住抛出来的错误；`finally` 里的事无论如何都会做。
 > - **`instanceof`**：问一句“这个东西是某个类造出来的吗？”，答案是 `true` 或 `false`。
 > - **Promise**：JavaScript 里“以后才会有结果的事”的凭证。事情没办成，这个 Promise 就叫“被拒绝”。
@@ -16,7 +16,8 @@
 > - **`panic!`**：Rust 发现程序有 bug（程序员自己的疏忽）时的喊停办法：打印一句消息，然后结束程序。
 > - **`?`**：写在可能失败的调用后面的符号。成功时，它把值交给你；失败时，它让函数立刻返回错误。
 > - **`match`**：按“是哪一种情况”来分支的写法，第 6 章讲过。
-> - **thiserror 和 anyhow**：Rust 社区写好的两个 crate（包），都用来处理错误。thiserror 帮你写出自己的错误类型，anyhow 给你一个什么错误都装得下的类型。
+> - **`unwrap_or_else`**：`Result` 自带的一个方法：失败了不去处理错误，改用你交进去的那段代码算出一个值来顶上，好让程序接着往下走。这一章后面会讲。
+> - **thiserror 和 anyhow**：Rust 社区写好的两个 crate（Rust 的 crate 就相当于 npm 的包），都用来处理错误。thiserror 帮你写出自己的错误类型，anyhow 给你一个什么错误都装得下的类型。
 > - **库（library）和程序（application）**：库是写给别的代码调用的一批代码；程序是真正跑起来的那一个，比如一个命令行工具。
 
 JavaScript 程序里错误天天都有，所以 JavaScript 准备了一套处理错误的办法：在可能出事的代码外面套上 `try`/`catch`，给 Promise 接上 `.catch()`（提前交代好“被拒绝的时候该怎么办”），再用 `instanceof` 分清“这是哪一种错误”。Rust 解决同样的问题，用的是另一件工具：**错误也是一种值**。一个可能失败的函数，会把失败当作结果交回来，而且函数的类型里就写明了这一点。
@@ -65,7 +66,7 @@ try {
 
 上面这段 JavaScript 代码做的事：`function parsePort(text) { … }` 定义了一个函数，它想把一段文字变成一个端口号。`Number(text)` 先把文字变成数字；变不成，得到的就是 `NaN`。接下来的 `if (…)` 检查这个数：它不是整数，或者小于 0，或者大于 65535（端口号的上限），就执行 `throw new RangeError(…)`，造一个错误并抛出去。
 
-`try { … }` 里放着可能出事的代码。第一行调用 `parsePort("8080")`，成功，打印出 `8080`。第二行传入 `"http"`，变不成数字，函数抛出错误，于是 `try` 里剩下的代码全部跳过，程序直接跳进 `catch`，括号里的 `error` 就是接住的那个错误。`error instanceof RangeError` 问的是“它是 `RangeError` 这一类的吗？”如果答案是“是”，就打印 `handled:` 和错误里的消息 `error.message`；如果“不是”，说明这个错误不归这里管，`throw error` 把它原样再抛出去。最后的 `finally { … }` 无论如何都会执行，所以 `always runs` 一定会打印出来。
+`try { … }` 里放着可能出事的代码。第一行调用 `parsePort("8080")`，成功，打印出 `8080`。第二行传入 `"http"`，变不成数字，函数抛出异常，于是 `try` 里剩下的代码全部跳过，程序直接跳进 `catch`，括号里的 `error` 就是接住的那个错误。`error instanceof RangeError` 问的是“它是 `RangeError` 这一类的吗？”如果答案是“是”，就打印 `handled:` 和错误里的消息 `error.message`；如果“不是”，说明这个错误不归这里管，`throw error` 把它原样再抛出去。最后的 `finally { … }` 无论如何都会执行，所以 `always runs` 一定会打印出来。
 
 ```rust
 // Rust —— 可能失败的函数返回 Result；接错误的活由 match 来干
@@ -94,7 +95,7 @@ fn main() {
 
 `Result` 是一个枚举（enum，“多选一”的盒子，第 6 章讲过），有两个变体（variant，也就是两种可选的情况）：`Ok(value)` 表示成功，`Err(error)` 表示失败。返回类型 `-> Result<u16, String>` 读作“要么是一个 `u16`，要么是一个说明哪里出错的 `String`”。第二个类型（错误类型）可以随便换：一个 `String`、一个结构体（struct）、一个枚举都行。由此带来三件事：
 
-- **看一眼签名就知道。** `parse_port` 可能失败，它的签名（signature，也就是函数的名字、参数和返回类型）里写得明明白白。在 JavaScript 里，一个会 `throw` 的函数和别的函数长得一模一样；TypeScript（给 JavaScript 加上类型标注的一种写法，会提前检查类型）也没法列出“一个函数可能抛出哪些错误”。
+- **看一眼签名就知道。** `parse_port` 可能失败，它的签名（signature，也就是函数的名字、参数和返回类型）里写得明明白白。在 JavaScript 里，一个会 `throw` 的函数和别的函数长得一模一样；TypeScript（给 JavaScript 加上类型标注的一种写法，会提前检查类型）也没法列出“一个函数可能抛出哪些异常”。
 - **漏掉一种情况，编译不通过。** 少写了处理 `Err` 的那个分支，程序根本编译不出来。JavaScript 的 `catch` 则要靠你自己动手判断：哪些错误在这里处理，哪些继续往上抛。
 - **没有 `finally`。** 值离开作用域（scope，也就是包着它的那对花括号）时会自己收拾自己（靠的是 `Drop` 这个 trait，也就是能力清单，第 7 章讲过），所以不会因为忘了写关闭语句，就让一个文件或者一个网络连接一直开着。
 
@@ -109,7 +110,7 @@ fn main() {
 > - **Node.js**：在浏览器之外运行 JavaScript 的程序。浏览器（browser）是打开网页用的软件，也能运行 JavaScript。
 > - **退出码（exit code）**：程序结束时交给系统的一个数字，0 表示一切正常，别的数字表示出了问题。
 
-`async` 函数，或者任何一个返回 Promise 的函数，都不会向调用它的人 `throw`。它返回的是一个 Promise；出了错，这个 Promise 就**被拒绝**了（rejected）。被拒绝的 Promise 遵循另一套规则，这是第二种失败。
+`async` 函数不会向调用它的人 `throw`。它返回的是一个 Promise；出了错，这个 Promise 就**被拒绝**了（rejected）。不写成 `async` 的普通函数也可以这样做：不 `throw`，而是交回一个被拒绝的 Promise（下面的 `loadSetting` 就是这么写的）。被拒绝的 Promise 遵循另一套规则，这是第二种失败。
 
 > **💡 生活比喻**
 > 你问同学一道题。当面问，他不会，会立刻当场告诉你“不会”，你马上就知道了。发短信问就不同：你把问题发出去，转头去做别的事，答案晚一点才回来。要是回复的是“不会”，而你既没有站在那儿等回复，也没有交代“他回‘不会’的话告诉我”，这条回复就没人理会了。
@@ -177,7 +178,7 @@ fn main() {
 
 panic 做的事是：打印一句消息和它发生的位置（一行 `… panicked at …`，后面跟着文件名和行号），然后结束程序。普通的代码接不住它，因为 bug 不是调用的人能修补的东西。只要调用的人有可能处理这个失败，比如文件不存在、文字不是数字、服务器连不上，就返回一个 `Result`；把 panic 留给那些“根本不该发生”的状态。
 
-`unwrap()` 和 `expect("message")`（对 `Option` 也一样）会把 `Ok`（或者 `Some`）里的值交给你，碰到 `Err`（或者 `None`）就 panic；后一种会带上你写的那句话。凡是 panic 可以接受的地方，它们就可以接受：在测试里，panic 只是让这一条测试不通过（第 14.1 章讲测试）；在示例代码和试验用的小原型里；在你比编译器知道得更多的时候，比如那个值是你刚敲进去的字面量，或者在上一行已经检查过；还有就是失败本身就说明有 bug 的时候。凡是来自用户、文件或者网络的东西，都不可以用它们。优先用 `expect`，因为它带的那句话说明了“为什么这里本该是安全的”。
+`unwrap()` 和 `expect("message")`（对 `Option` 也一样）会把 `Ok`（或者 `Some`）里的值交给你，碰到 `Err`（或者 `None`）就 panic；后一种会带上你写的那句话。凡是 panic 可以接受的地方，它们就可以接受：在测试里，panic 只是让这一条测试不通过（第 14.1 章讲测试）；在示例代码和试验用的小原型里；在你比编译器知道得更多的时候，比如那个值是你刚敲进去的字面量，或者在上一行已经检查过；还有就是失败本身就说明有 bug 的时候。凡是来自用户、文件或者网络的东西，都不可以用这两个方法去取值。优先用 `expect`，因为它带的那句话说明了“为什么这里本该是安全的”。
 
 ***
 
@@ -187,7 +188,7 @@ panic 做的事是：打印一句消息和它发生的位置（一行 `… panic
 > - **函数签名（signature）**：一个函数的名字、参数和返回类型，也就是 `fn parse_ports(a: &str, b: &str) -> Result<(u16, u16), String>` 这样的一行。
 > - **`return`**：让函数立刻结束，并把后面的值交回去。Rust 里写在函数最后一行的值也会自动被交回去，所以前面一直没写 `return`。
 
-在 JavaScript 里，把错误往上交是自动的：假如有一个函数 `parsePorts`，它只是调用了两次 `parsePort`，一个字都没提错误，可 `parsePort` 抛出的每一个错误都会自己穿过它继续往上跑。
+在 JavaScript 里，把错误往上交是自动的：假如有一个函数 `parsePorts`，它只是调用了两次 `parsePort`，一个字都没提错误，可 `parsePort` 抛出的每一个异常都会自己穿过它继续往上跑。
 
 > **💡 生活比喻**
 > 公司里一份申请要经过好几个科室盖章。每个科室收到材料，先看一眼上一家的回执：回执上写着“通过”，就接着办自己的部分；写着“不通过”，就不必再办了，把这张回执原样往上一级退回去。
@@ -223,13 +224,13 @@ fn main() {
 
 `expression?` 只有两种结果。`expression` 是 `Ok(value)` 时，整个 `expression?` 的值就是 `value`，函数接着往下走。它是 `Err(error)` 时，函数就在这一行返回 `Err(error)`，后面的代码一行也不运行。它和 `throw` 的区别在于你看得见它：除了 panic，`parse_ports` 只可能在两个地方失败，这两个地方都带着 `?`。
 
-`?` 只能用在返回 `Result`（或者 `Option`）的函数里，因为它得有东西可以返回。在一个什么都不返回的 `main` 里，编译器会拒绝，报错是 ``error[E0277]: the `?` operator can only be used in a function that returns `Result` or `Option` …``（意思是：`?` 运算符只能用在返回 `Result` 或 `Option` 的函数里）。
+`?` 只能用在返回 `Result`（或者 `Option`）的函数里，因为它得有东西可以返回。在一个什么都不返回的 `main` 里，编译器会拒绝，报错是 ``error[E0277]: the `?` operator can only be used in a function that returns `Result` or `Option` …``（意思是：`?` 运算符只能用在返回 `Result` 或 `Option` 的函数里）。还有一点要配对：`Result` 后面的 `?` 只能待在返回 `Result` 的函数里，`Option` 后面的 `?`（第 6.1 章用过）只能待在返回 `Option` 的函数里；两边混着用，报的也是 `E0277`。想把一个 `None` 当成 `Err` 交回去，先用这一章后面的 `ok_or`。
 
 ### 错误类型对不上时：`map_err` 和 `Box<dyn Error>`
 
 > **📖 名词解释**（这一节的新面孔）
 > - **trait**：能力清单，规定“一个类型会做哪些事”。一个类型实现了某个 trait，就说明它会做清单上的事。第 10 章会讲。
-> - **`Error`**：Rust 标准库里的一个 trait，错误类型都实现它。
+> - **`Error`**：Rust 标准库里的一个 trait，像 `ParseIntError` 这样的错误类型都实现了它。
 > - **`dyn Error`**：“任何实现了 `Error` 的类型”。`dyn` 是“动态的”意思。
 > - **`Box`**：一个信封。什么大小的东西都能装进去，拿着信封的人不用知道里面装的是什么、有多大。
 > - **闭包（closure）**：一个可以存起来、以后再调用的小函数，还能记住它外面用到的变量。写法是 `|error| …`，相当于 JavaScript 的箭头函数。第 12 章会讲。
@@ -263,7 +264,7 @@ fn main() -> Result<(), Box<dyn Error>> {       // main 返回 Result，所以�
 
 上面这段 Rust 代码做的事：`parse::<u16>()` 交回来的是 `Result<u16, ParseIntError>`，可 `port_setting` 要返回的错误类型是 `String`，对不上。`.map_err(|error| format!(…))` 把那个 `ParseIntError` 改写成一段文字，`?` 这才能把 `Err` 往外返回。`main` 就不同了：它的返回类型是 `Result<(), Box<dyn Error>>`，所以里面能写 `?`。要是解析失败，`?` 拿到的是一个 `ParseIntError`，而函数要的是 `Box<dyn Error>`，它会自动把错误装进去。
 
-`map_err` 收一个闭包，把 `parse` 交回来的 `Result<u16, ParseIntError>` 变成 `?` 需要的 `Result<u16, String>`。`Error` 是一个 trait（能力清单，第 10 章会讲），它的作用相当于 TypeScript 里的接口（interface），错误类型都实现它；`dyn Error` 的意思是“任何实现了它的类型”；`Box` 是必需的，因为编译器不知道那个类型有多大。所以要把 `Box<dyn Error>` 当成一个词来读。每一种错误类型都能变成它，所以代码里最后那个 `?` 不需要 `map_err`。
+`map_err` 收一个闭包，把 `parse` 交回来的 `Result<u16, ParseIntError>` 变成 `?` 需要的 `Result<u16, String>`。`Error` 是一个 trait（能力清单，第 10 章会讲），它的作用相当于 TypeScript 里的接口（interface），像 `ParseIntError` 这样的错误类型都实现了它；`dyn Error` 的意思是“任何实现了它的类型”；`Box` 是必需的，因为编译器不知道那个类型有多大。所以要把 `Box<dyn Error>` 当成一个词来读。每一种错误类型都能变成它，所以代码里最后那个 `?` 不需要 `map_err`。
 
 返回 `Err` 的 `main` 会打印 `Error: …`，然后以退出码 1 结束。它的短处是：调用的人不容易分清自己拿到的到底是哪一种错误。写脚本没问题，写库就不行了。
 
@@ -274,7 +275,7 @@ fn main() -> Result<(), Box<dyn Error>> {       // main 返回 Result，所以�
 > **📖 名词解释**（这一节的新面孔）
 > - **`Option`**：盒子里可能有、也可能没有的那个值：有就是 `Some(值)`，没有就是 `None`。第 6 章讲过。
 > - **`HashMap`**：Rust 的“字典”：给一个键（key），查出对应的值，第 5 章讲过。它的 `get` 找不到时交回 `None`。
-> - **备用值（fallback）**：事情没办成时改用的那个值，比如端口读不出来，就先用 3000。
+> - **默认值（fallback）**：事情没办成时改用的那个值，比如端口读不出来，就先用 3000。
 > - **表达式（expression）**：代码里能算出一个值的一段写法，比如 `host.ok_or("…")`。
 > - **`ok_or`、`ok`、`unwrap_or`、`unwrap_or_else`**：`Result` 和 `Option` 自带的几个方法，下面一个一个讲。
 
@@ -283,7 +284,7 @@ fn main() -> Result<(), Box<dyn Error>> {       // main 返回 Result，所以�
 > **💡 生活比喻**
 > 你向仓库要一件货，回执上写着“没有这件货”。你有几种反应：不看原因，直接改用备用的那一件；或者先看一眼回执上写的原因，再决定拿什么代替；又或者你根本不关心原因，只在清单上记一笔“没拿到”。
 >
-> 对应到程序里：回执是 `Result`；直接用备用品是 `unwrap_or(备用值)`；看一眼原因再决定是 `unwrap_or_else(|错误| …)`；只记“没拿到”是 `ok()`，它把 `Err` 变成 `None`。`ok_or(错误)` 正好反过来：手里只有一句“没有”（`None`），可你必须说清楚为什么没有，于是它把这个“没有”变成一个带说明的 `Err`。
+> 对应到程序里：回执是 `Result`；直接用默认值是 `unwrap_or(默认值)`；看一眼原因再决定是 `unwrap_or_else(|错误| …)`；只记“没拿到”是 `ok()`，它把 `Err` 变成 `None`。`ok_or(错误)` 正好反过来：手里只有一句“没有”（`None`），可你必须说清楚为什么没有，于是它把这个“没有”变成一个带说明的 `Err`。
 
 ```rust
 // Rust —— 在一个表达式里处理 Result 的几个方法
@@ -294,7 +295,7 @@ fn main() {
     let host: Option<&String> = settings.get("host");              // None —— 键不存在，这不算失败
     println!("{:?}", host.ok_or("there is no host setting"));      // Err("there is no host setting") —— Option → Result
     println!("{:?}", "http".parse::<u16>().ok());                  // None —— Result → Option；错误被丢掉了
-    println!("{}", "http".parse::<u16>().unwrap_or(3000));         // 3000 —— 一个备用值
+    println!("{}", "http".parse::<u16>().unwrap_or(3000));         // 3000 —— 一个默认值
     println!("{}", "http".parse::<u16>().unwrap_or_else(|error| {
         println!("why: {error}");                                  // why: invalid digit found in string —— 打印出来的结果
         3000
@@ -316,8 +317,8 @@ fn main() {
 > **📖 名词解释**（这一节的新面孔）
 > - **类（class）和继承**：类是一种东西的模板。`class MissingError extends Error {}` 定义一个叫 `MissingError` 的类；`extends Error` 的意思是“它是内置类 `Error` 的一种”，`Error` 的本事它都有。
 > - **变体（variant）**：枚举里列出的每一种情况。
-> - **`#[derive(…)]`（派生宏）**：写在类型上方的一个标注，意思是“请替我把这部分代码写出来”。它是一种宏（会写代码的代码），第 12.1 章会讲。
-> - **`#[error("…")]` 和 `#[from]`**：thiserror 认识的两个标注。一个写错误消息；一个表示“别的类型的错误可以自动变成这个变体”。
+> - **`#[derive(…)]`（派生宏）**：写在类型上方的一个属性，意思是“请替我把这部分代码写出来”。它是一种宏（会写代码的代码），第 12.1 章会讲。
+> - **`#[error("…")]` 和 `#[from]`**：thiserror 认识的两个属性。一个写错误消息；一个表示“别的类型的错误可以自动变成这个变体”。
 > - **来源（source）**：一个错误背后的那个原始错误。
 > - **`cargo add`**：Rust 的管家工具 Cargo 的一条命令，把一个 crate 加进你的项目，相当于 JavaScript 项目里的 `npm install`。
 
@@ -368,11 +369,119 @@ fn main() {
 }
 ```
 
-上面这段 Rust 代码做的事：枚举 `ConfigError` 有两个变体：`Missing` 带着一个设置项的名字，`NotANumber` 带着一个 `ParseIntError`。`parse_port` 收到的 `text` 是一个 `Option<&str>`：调用的人可能根本没给。`ok_or(…)` 把“没给”变成一个带说明的 `Err(Missing(…))`，`?` 把它返回。`text.parse()?` 里的 `?` 拿到一个 `ParseIntError`，发现函数要的是 `ConfigError`，就照着 `#[from]` 的标注把它装进 `NotANumber` 变体。最后一处用 `if let Err(error) = …`，只在失败时做事，打印的是那句消息。
+上面这段 Rust 代码做的事：枚举 `ConfigError` 有两个变体：`Missing` 带着一个设置项的名字，`NotANumber` 带着一个 `ParseIntError`。`parse_port` 收到的 `text` 是一个 `Option<&str>`：调用的人可能根本没给。`ok_or(…)` 把“没给”变成一个带说明的 `Err(Missing(…))`，`?` 把它返回。`text.parse()?` 里的 `?` 拿到一个 `ParseIntError`，发现函数要的是 `ConfigError`，就照着 `#[from]` 这个属性把它装进 `NotANumber` 变体。最后一处用 `if let Err(error) = …`，只在失败时做事，打印的是那句消息。
 
-`#[derive(Debug, Error)]` 让 thiserror 替你写三样东西：每个变体的消息、`Error` 这个 trait 的实现，以及（对带着 `#[from]` 的变体来说）一段“从里面那种类型变过来”的转换。只要拿到的错误和函数自己的错误类型不一样，`?` 就会用上这样的转换。所以 `text.parse()?` 不用写 `map_err`，就把一个 `ParseIntError` 变成了 `ConfigError::NotANumber`——每种错误类型写一次，而不是每处调用写一次——而且最初那个错误还留着，成了它的**来源**（source）。
+`#[derive(Debug, Error)]` 让 thiserror 替你写三样东西：每个变体的消息、`Error` 这个 trait 的实现，以及（对带着 `#[from]` 的变体来说）一段“从里面那种类型变过来”的转换。这种转换叫 `From`，第 11 章会讲；`#[from]` 的名字就是从它来的。只要拿到的错误和函数自己的错误类型不一样，`?` 就会用上这样的转换。所以 `text.parse()?` 不用写 `map_err`，就把一个 `ParseIntError` 变成了 `ConfigError::NotANumber`——每种错误类型写一次，而不是每处调用写一次——而且最初那个错误还留着，成了它的**来源**（source）。
 
 想只处理其中一种变体、其余的照样往上交——相当于 JavaScript 里的 `if (e instanceof MissingError) { … } else { throw e; }`——就写一个 `match`，最后一个分支写 `Err(error) => return Err(error)`。
+
+### 只处理一种错误，其余往上交
+
+> **📖 名词解释**（这一节的新面孔）
+> - **构造函数（`constructor`）**：用 `new` 造一个这个类的对象时，它先运行。花括号里的 `super(…)` 把消息交给父类，也就是 `extends` 后面那个类。
+> - **`this`**：指“刚造出来的这个对象自己”。`this.limit = limit` 是在它上面多存一项叫 `limit` 的数据。
+> - **`===`**：读作“严格相等”。`size === 0` 是在问“`size` 是不是 0”，答案是 `true` 或者 `false`。
+> - **`for (const size of […]) { … }`**：把数组里的东西一项一项拿出来，每拿一项，就把花括号里的代码跑一遍。它相当于 Rust 的 `for size in […]`。
+> - **命名字段的变体**：像 `TooLarge { limit: u32 }` 这样的变体，里面装着带名字的数据，写法和结构体一样。第 6 章讲过。
+
+上一段代码里，`if let Err(error) = …` 对所有失败都做同一件事：把错误打印出来。可调用的人常常只想处理自己认识的那一种失败，其余的照样往上交。JavaScript 靠 `instanceof` 分辨是哪一种错误，需要的话还可以在错误对象上多存几项数据，留给接住它的人用。Rust 里这两件事都由枚举包办：一种失败是一个变体，变体里的字段就是它带着的数据。
+
+> **💡 生活比喻**
+> 公司里出了问题的单子，最后都送到总务那里。总务只认识其中一种，比如“办公用品缺货”：见到了，就自己填一张替代品的单子；别的单子他不硬处理，原样交给上一级。
+>
+> 对应到程序里：总务是调用的人，单子的种类是枚举的变体；他认识的那一种是 `Err(UploadError::TooLarge { … })` 这个分支，填替代单子是这个分支里做的事；交给上一级是 `Err(other) => return Err(other)`。
+
+```js
+// JavaScript —— 只接住自己认识的一种错误，读出它带的数据；其余的原样往上抛
+class TooLargeError extends Error {
+  constructor(limit) {                                // 构造函数：用这个类造错误时，它先运行
+    super(`the file is larger than ${limit} bytes`);  // 把消息交给父类 Error
+    this.limit = limit;                               // 在错误对象上多存一项数据
+  }
+}
+
+function checkSize(size) {
+  if (size === 0) throw new Error("the file is empty");
+  if (size > 1000) throw new TooLargeError(1000);
+  return size;
+}
+
+function upload(size) {
+  try {
+    return `stored ${checkSize(size)} bytes`;
+  } catch (error) {
+    if (error instanceof TooLargeError) {
+      return `resized to ${error.limit} bytes`;       // 认识这一种：读出它带着的 limit
+    }
+    throw error;                                      // 其余的：原样往上抛
+  }
+}
+
+for (const size of [300, 5000, 0]) {
+  try {
+    console.log(size, "->", upload(size));
+  } catch (error) {
+    console.log(size, "-> failed:", error.message);   // 0 -> failed: the file is empty —— 打印出来的结果
+  }
+}
+```
+
+上面这段 JavaScript 代码做的事：`class TooLargeError extends Error { … }` 定义了一个自己的错误类，它比前面的 `MissingError` 多了一个构造函数。每次写 `new TooLargeError(1000)`，括号里的 1000 先交给 `limit`，再运行花括号里的两行：`super(…)` 把拼好的消息交给父类 `Error`，`this.limit = limit` 在这个错误对象上多存一项 `limit`。于是它既属于 `TooLargeError` 这一类，又随身带着一个数字。
+
+`checkSize` 按文件大小 `size` 来判断：是 0，就抛出一个普通的 `Error`，说文件是空的；超过 1000，就造一个 `TooLargeError`，带着上限 1000 抛出去；两种都不满足，`return size` 把 `size` 原样交回去。`upload` 用 `try`/`catch` 接住错误，再分两种情况。`error instanceof TooLargeError` 成立，说明这种错误它认识，于是读出 `error.limit`，交回一句话，说已经压缩到 1000 字节；不成立，就 `throw error`，原样往上抛。最后的循环对三个大小各调用一次 `upload`：300 正常存好；5000 太大，压缩以后存好；0 抛出的是普通的 `Error`，`upload` 不认识，往上抛到最外层的 `try`/`catch`，打印出 `failed:` 和错误的消息。
+
+```rust
+// Rust —— 只处理一个变体，取出它带的数据；其余的原样往上交
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+enum UploadError {
+    #[error("the file is empty")]
+    Empty,
+    #[error("the file is larger than {limit} bytes")]   // {limit} 会被这个变体里 limit 的值填上
+    TooLarge { limit: u32 },
+}
+
+fn check_size(size: u32) -> Result<u32, UploadError> {
+    if size == 0 {
+        return Err(UploadError::Empty);
+    }
+    if size > 1000 {
+        return Err(UploadError::TooLarge { limit: 1000 });
+    }
+    Ok(size)
+}
+
+fn upload(size: u32) -> Result<String, UploadError> {
+    match check_size(size) {
+        Ok(size) => Ok(format!("stored {size} bytes")),
+        Err(UploadError::TooLarge { limit }) => Ok(format!("resized to {limit} bytes")),   // 认识这一种：取出 limit
+        Err(other) => return Err(other),                                                  // 其余的：原样往上交
+    }
+}
+
+fn main() {
+    for size in [300, 5000, 0] {
+        match upload(size) {
+            Ok(text) => println!("{size} -> {text}"),             // 300 -> stored 300 bytes；5000 -> resized to 1000 bytes
+            Err(error) => println!("{size} -> failed: {error}"),   // 0 -> failed: the file is empty —— 打印出来的结果
+        }
+    }
+    // let limit = match check_size(0) {                  // 只认 TooLarge 一种
+    //     Ok(size) => size,
+    //     Err(UploadError::TooLarge { limit }) => limit,
+    // };
+    // ❌ error[E0004]: non-exhaustive patterns: `Err(UploadError::Empty)` not covered（match 没列全：Empty 这种失败没有处理）
+}
+```
+
+上面这段 Rust 代码做的事：`UploadError` 是自己写的一个错误类型，有两个变体。`Empty` 什么都不带；`TooLarge { limit: u32 }` 带着一个有名字的字段 `limit`。`check_size` 和 JavaScript 的 `checkSize` 做同样的判断，只是不再 `throw`，而是 `return Err(…)`：`UploadError::TooLarge { limit: 1000 }` 造出一个“太大”的错误，里面存着 1000。
+
+`upload` 里的 `match` 有三个分支，正好对应三种情况。`Ok(size) => …` 是成功。`Err(UploadError::TooLarge { limit }) => …` 只对得上“太大”这一种失败，而且把里面的 `limit` 取出来，交给箭头后面的代码使用。剩下的失败全都落到 `Err(other) => return Err(other)`：先给错误起名 `other`，再原样交回去。它就是 `throw error` 的对应写法。
+
+这个 `match` 必须把每一种情况都交代清楚。`Ok`、`TooLarge`、还有“其余的”，一样都不能少：代码末尾那个被注释掉的 `match` 故意只认 `Ok` 和 `TooLarge`，编译器就报 `E0004`，并且点名 `Err(UploadError::Empty)` not covered。换成 JavaScript，`catch` 里忘了写 `throw error`，不认识的错误就被悄悄吞掉，程序照常往下跑，没有人提醒你。
+
+`Err(other)` 这样的兜底分支能对上所有剩下的变体。以后往 `UploadError` 里加了新的失败，它们也会自动往上交，不会被悄悄吞掉。要是你希望每加一种失败，编译器都提醒你逐处拿主意，就不要写兜底的分支，把每个变体单独列出来。
 
 ***
 
@@ -414,6 +523,255 @@ fn main() -> Result<()> {                         // 现在 main 里能用 ? 了
 这个程序先打印 `8080`，接着打印 `Error: the port setting is not a number`、一行 `Caused by:`（起因）和 `invalid digit found in string`，最后以退出码 1 结束。`anyhow::Error` 几乎装得下任何错误类型，只要它实现了 `Error`。所以在库返回的 `Result` 上直接写 `?` 就行，不用自己写转换：库的 `ConfigError` 会变成一个 `anyhow::Error`。`.context("…")` 给错误包上一层消息，说明你当时在做什么；原因留着，也会一起打印出来。`anyhow!("message")` 用一句消息造一个错误；`bail!("message")` 是 `return Err(anyhow!("message"))` 的简写。
 
 **库**是写给别的代码调用的，它返回自己的错误类型，用 thiserror 写：调用的人可以 `match` 各个变体，你也没有把 anyhow 强加给他们。**程序**是 `main` 和只有它会调用的那些代码，用 anyhow：没有人去 `match` 它的错误，这些错误只会被打印出来。两者可以配合：用 anyhow 写的程序，调用用 thiserror 写的库，中间只写一个 `?`。
+
+### 错误往上走的时候，添一句“当时在做什么”
+
+> **📖 名词解释**（这一节的新面孔）
+> - **`{ cause: error }`**：写在 `new Error("消息", { cause: error })` 的第二项，意思是“这个错误是由 `error` 引起的”。造出来的新错误上，`error.cause` 就是原来那个错误。
+
+`parse_port` 失败时只说了一句“不是一个数字”。可真正的程序里，同一种失败可能从很多地方来：设置文件读不到、设置里的文字不对、端口被别的程序占着……只打印一句“不是数字”，你并不知道该去查哪里。JavaScript 的办法是每一层 `catch` 接住错误，外面再包一层新的错误，写明这一层当时在做什么，然后抛出去。anyhow 的办法是 `.context("…")`。
+
+> **💡 生活比喻**
+> 一份申请在最里面的科室卡住了。退回去的路上，每经过一个科室，那个人就在上面添一行“我这一步在做什么”。到了你手里，最上面一行是最外层写的，一路往下翻，最后一行才是最初的原因。
+>
+> 对应到程序里：添一行说明，在 Rust 里是 `.context("…")`，在 JavaScript 里是包一层新的错误；最上面一行是 `Error:` 后面那句；往下的几行在 `Caused by:` 下面，各带一个编号，编号最大的是最初的错误。
+
+```js
+// JavaScript —— 错误往上走的时候，每一层用 try/catch 接住它，包一层新的，再抛出去
+function parsePort(text) {
+  const port = Number(text);
+  if (!Number.isInteger(port)) {
+    throw new Error("invalid digit found in string");   // 最初的那个错误
+  }
+  return port;
+}
+
+function readPortSetting(text) {
+  try {
+    return parsePort(text);
+  } catch (error) {
+    throw new Error("the port setting is not a number", { cause: error });   // 包一层：原来的错误存进 cause
+  }
+}
+
+function startServer(text) {
+  try {
+    const port = readPortSetting(text);
+    return `listening on ${port}`;
+  } catch (error) {
+    throw new Error("could not start the server", { cause: error });         // 再包一层
+  }
+}
+
+try {
+  console.log(startServer("http"));
+} catch (error) {
+  console.log(error.message);                              // could not start the server —— 最外层的说明
+  console.log("caused by:", error.cause.message);          // caused by: the port setting is not a number
+  console.log("root cause:", error.cause.cause.message);   // root cause: invalid digit found in string —— 最初的原因
+}
+```
+
+上面这段 JavaScript 代码做的事：`parsePort` 变不出整数时，抛出一个最普通的错误，消息是 `invalid digit found in string`（文字里有变不成数字的字符）。它是这一章开头那个 `parsePort` 的简化版：只检查是不是整数，消息也特意换成 Rust 的 `parse` 会说的那一句，好让两边对照。`readPortSetting` 用 `try`/`catch` 接住它，但没有处理，而是造一个新的 `Error`，消息说“端口的设置不是一个数字”；第二项 `{ cause: error }` 把刚接住的那个错误存进新错误的 `cause` 里，然后把这个新错误抛出去。`startServer` 照样再做一次：再包一层，消息说“服务器启动不了”。于是最外层接到的错误一共三层：最外面是 `startServer` 写的那句，`error.cause` 是 `readPortSetting` 写的那句，再往里 `error.cause.cause` 才是最初的那个错误。最后三行 `console.log` 把这三句话从外到里各打印一遍。
+
+```rust
+// Rust —— anyhow 的 .context：错误往上走的时候，每一层添一句“当时在做什么”
+use anyhow::{Context, Result};
+
+fn read_port_setting(text: &str) -> Result<u16> {
+    let port: u16 = text.parse().context("the port setting is not a number")?;   // 包一层
+    Ok(port)
+}
+
+fn start_server(text: &str) -> Result<()> {
+    let port = read_port_setting(text).context("could not start the server")?;   // 再包一层
+    println!("listening on {port}");
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    start_server("http")
+}
+```
+
+上面这段 Rust 代码做的事：最初的那个错误还是 `parse` 交回来的 `ParseIntError`，它对应 JavaScript 里 `parsePort` 抛出的错误。`read_port_setting` 不用 `try`/`catch`：`.context("the port setting is not a number")` 给错误包上一层说明，紧跟的 `?` 把包好的错误交回去。`start_server` 也一样，再包一层 `could not start the server`。`main` 没有处理这个错误，而是把它原样交回去。运行这个程序，打印出来的是：
+
+```text
+Error: could not start the server
+
+Caused by:
+    0: the port setting is not a number
+    1: invalid digit found in string
+```
+
+程序以退出码 1 结束。对照一下两种做法。JavaScript 里，`readPortSetting` 和 `startServer` 各自要亲手写 `try`、`catch`、`new Error`、`throw` 四样东西，而且光看函数的第一行，看不出它会给错误添说明。Rust 里这两件事都摆在明处：两个函数的返回类型都是 `Result`，说明错误会穿过它们往上走；每一层只多写一个 `.context("…")`，它接在哪个调用后面，说的就是那个调用当时在做什么。最里面的原因一直留着，就是 `Caused by:` 下面编号最大的那一行。
+
+`.context("…")` 是 anyhow 给程序准备的。库里的错误类型要用 thiserror 写，每种失败的说明写在 `#[error("…")]` 里，调用的人才好按变体处理。这一点前面已经讲过。
+
+### 常见错误
+
+这一章最容易犯的两种错，一个要到运行的时候才露馅，一个编译的时候就过不去。
+
+**错误一：对用户给出的东西用 `unwrap()`。**
+
+```rust,ignore
+// Rust —— ❌ 用户输入什么都可能，这里却硬把结果取出来
+fn read_year(text: &str) -> u16 {
+    text.parse().unwrap()
+}
+
+fn main() {
+    println!("born in {}", read_year("2010"));
+    println!("born in {}", read_year("twenty ten"));
+}
+```
+
+这段代码能编译。运行它，先打印 `born in 2010`；轮到第二次调用，程序崩溃（panic），屏幕上接着出现的是：
+
+```text
+thread 'main' panicked at …
+called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }
+```
+
+第一行里 `…` 的位置是出错的文件名、行号和列号，这里省略了（Windows 上路径里的斜线是反的，写成 `src\main.rs`）。较新的 Rust 版本（1.91 起）还会在 `'main'` 后面多印一个括号里的数字：那是线程（thread，程序里一条独立干活的流水线，第 13 章会讲）的编号，每次运行都不一样，不用管它。这一行的样子会随版本和机器变化，认 `panicked at` 就行。第二行才是重点：``called `Result::unwrap()` on an `Err` value`` 的意思是“对一个 `Err` 用了 `unwrap()`”，冒号后面是那个错误的模样。屏幕上还会有最后一行以 `note:` 开头的提示，教你怎么打印出错的经过，现在不用管。
+
+错在哪里：`"twenty ten"` 变不成数字，`parse` 交回的是 `Err`，而 `unwrap()` 碰到 `Err` 就让程序崩溃。编译器不拦，是因为 `unwrap()` 这个调用本身没写错；错的是拿它去处理用户给出的东西。前面说过，凡是来自用户、文件或者网络的内容都可能是错的，对它们要返回 `Result`。程序崩溃以后以退出码 101 结束，后面的事全都停了。改法是让函数把失败交回去，由调用的人决定怎么办：
+
+```rust
+// Rust —— ✅ 失败也是一个结果：交回去，让调用的人决定
+fn read_year(text: &str) -> Result<u16, std::num::ParseIntError> {
+    let year: u16 = text.parse()?;         // 变不成数字：把 Err 原样交回去
+    Ok(year)
+}
+
+fn main() {
+    for text in ["2010", "twenty ten"] {
+        match read_year(text) {
+            Ok(year) => println!("born in {year}"),                 // born in 2010 —— 打印出来的结果
+            Err(error) => println!("that is not a year: {error}"),  // that is not a year: invalid digit found in string —— 打印出来的结果
+        }
+    }
+}
+```
+
+**错误二：在什么都不返回的函数里用 `?`。**
+
+```rust,ignore
+// Rust —— ❌ main 什么都不返回，? 没有地方可以交回错误
+fn parse_port(text: &str) -> Result<u16, String> {
+    text.parse().map_err(|error| format!("not a port: {error}"))
+}
+
+fn main() {
+    let port = parse_port("8080")?;
+    println!("listening on {port}");
+}
+```
+
+```text
+error[E0277]: the `?` operator can only be used in a function that returns `Result` or `Option` (or another type that implements `FromResidual`)
+ --> src/main.rs:7:34
+  |
+6 | fn main() {
+  | --------- this function should return `Result` or `Option` to accept `?`
+7 |     let port = parse_port("8080")?;
+  |                                  ^ cannot use the `?` operator in a function that returns `()`
+  |
+help: consider adding return type
+  |
+6 ~ fn main() -> Result<(), Box<dyn std::error::Error>> {
+7 |     let port = parse_port("8080")?;
+8 |     println!("listening on {port}");
+9 +     Ok(())
+  |
+```
+
+只看两处记号。`---------` 画在 `fn main() {` 下面，后面跟着关键的一句：this function should return `Result` or `Option` to accept `?`，意思是“要用 `?`，这个函数得返回 `Result` 或者 `Option`”。`^` 指着 `?`，说它所在的函数返回的是 `()`，也就是什么都不返回。
+
+错在哪里：`?` 的本事是“失败了就替你 `return Err(…)`”。可一个不返回 `Result` 的函数，没有地方放下这个 `Err`。你前面几章见到的 `main` 都是 `fn main() {`，所以在自己练习的程序里第一次试 `?`，多半会先撞上这条报错。最省事的改法就是 `help:` 后面给的那样：让 `main` 返回一个 `Result`，末尾补上 `Ok(())`。它建议的错误类型 `Box<dyn std::error::Error>`，就是前面见过的 `Box<dyn Error>` 写全的样子；错误类型可以自己选，这里选这一章一直用的 `String`：
+
+```rust
+// Rust —— ✅ 让 main 返回 Result，? 就有地方交回错误了
+fn parse_port(text: &str) -> Result<u16, String> {
+    text.parse().map_err(|error| format!("not a port: {error}"))
+}
+
+fn main() -> Result<(), String> {
+    let port = parse_port("8080")?;
+    println!("listening on {port}");      // listening on 8080 —— 打印出来的结果
+    let port = parse_port("http")?;       // 这里失败：main 带着这个 Err 返回
+    println!("listening on {port}");
+    Ok(())
+}
+```
+
+改好以后，程序先打印 `listening on 8080`；第二次调用失败，`?` 让 `main` 带着 `Err("not a port: invalid digit found in string")` 返回。它被打印成 `Error: "not a port: invalid digit found in string"`（带引号是给程序员看的写法），然后程序以退出码 1 结束。要是想让程序出了错也接着往下跑，就别用 `?`，像错误一的改法那样用 `match` 自己处理。
+
+### 深入一点：为什么 JavaScript 有两种失败，Rust 只有一种
+
+这一章开头说过：JavaScript 的 `throw` 和被拒绝的 Promise 是两种不同的失败。第二种很容易踩坑。把它想明白，也就明白了 Rust 为什么坚持只有一种。
+
+> **💡 生活比喻**
+> 你托同学帮你带一份午饭。他要是当场就知道做不到（比如他今天不带饭），会立刻告诉你，你马上就能另想办法。可要是他已经走进食堂、离开了你的视线才发现做不到，就没法“当场”告诉你。他只能把“没买到”这句话带在身上，等你来问的时候再交给你。你要是既没等着他，也没事先说一句“买不到就发消息告诉我”，这句话就落了空。
+>
+> 对应到程序里：走出视线，是 `async` 函数开始运行以后，调用它的人并没有停在那里等；“带在身上的那句话”是被拒绝的 Promise；“等你来问”是 `await` 或者 `.catch(…)`；话落了空是一次未处理的拒绝。Rust 的 `.await` 是“站在那儿等他把饭带回来”，所以等来的只可能是一个 `Result`，和普通函数交回来的是同一种东西。
+
+先看一个很容易猜错的行为。
+
+```js
+// JavaScript —— async 函数里的 throw，对调用它的人来说仍然是一次“被拒绝”
+async function loadSetting(name) {
+  throw new Error(`unknown setting: ${name}`);   // 没有 await，看上去像当场 throw
+}
+
+async function main() {
+  try {
+    const setting = loadSetting("theme");        // 没有 await：这一行不会 throw
+    console.log("this line runs first");         // this line runs first —— 打印出来的结果
+    await setting;                              // 站在这里等：拒绝在这一行变成一次 throw
+  } catch (error) {
+    console.log("caught:", error.message);       // caught: unknown setting: theme —— 打印出来的结果
+  }
+}
+
+main();
+```
+
+上面这段 JavaScript 代码做的事：`loadSetting` 是一个 `async` 函数，里面直接 `throw`，前面连一个 `await` 都没有，看上去和这一章开头那个当场抛出异常的 `parsePort` 没什么两样（它和前面那个同名的 `loadSetting` 做的是同一件事：交回一个被拒绝的 Promise）。可 `main` 里调用它的那一行并没有抛出任何东西：程序接着往下走，先打印出 `this line runs first`。原因只有一个：`async` 这个词一旦写在函数前面，函数交到调用的人手里的就不再是一个普通的值，而是一个 Promise；函数体里的 `throw` 不管写在哪里，都只会让这个 Promise 被拒绝。一直等到 `await setting`，这次拒绝才在这一行变成一次 `throw`，被旁边的 `catch` 接住。
+
+所以 JavaScript 的两种失败不是随手设计出来的。`throw` 的前提是“调用的人还站在那儿”：错误一抛出，就能立刻跳进最近的 `catch`。可 `async` 函数运行到一半可以停下来等，调用它的人早就走开了；等它发现自己失败时，已经没有人还站在那儿接住这个 `throw` 了。失败只能作为一个结果，晚一点才交回去。Promise 把它当成一种特殊的状态，于是多出了一套规矩：要用 `.catch(…)` 或者 `await` 去接，没人接就是一次未处理的拒绝。
+
+Rust 不给失败留第二种形态。异步函数写出来是 `async fn`，它交回的也不是现成的值，而是一张取餐小票（第 13.1 章管它叫 Future）：上面写着“以后才会有结果”，`.await` 才是站在原地把它等出来。等来的正是函数签名里写着的那个 `Result`。下面的代码先看个样子就行：`async`、`.await` 和 `#[tokio::main]` 要到第 13.1 章才细讲，现在只要留意 `Result` 那一部分。
+
+```rust
+// Rust —— 异步函数失败时，交回来的还是一个 Result
+async fn load_setting(name: &str) -> Result<String, String> {
+    if name == "port" {
+        return Ok(String::from("8080"));
+    }
+    Err(format!("unknown setting: {name}"))       // 失败：返回 Err，和普通函数一模一样
+}
+
+async fn start_server(name: &str) -> Result<(), String> {
+    let port = load_setting(name).await?;         // .await 等来结果；? 看一眼，是 Err 就返回
+    println!("listening on {port}");
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() {
+    for name in ["port", "theme"] {
+        match start_server(name).await {          // 等来的是一个普通的 Result，照常用 match
+            Ok(()) => println!("the server stopped"),
+            Err(message) => println!("problem: {message}"),   // problem: unknown setting: theme —— 打印出来的结果
+        }
+    }
+}
+```
+
+上面这段 Rust 代码做的事：`load_setting` 是一个 `async fn`，返回类型写着 `Result<String, String>`：设置名是 `"port"`，交回 `Ok`；别的名字，交回 `Err`，里面是一句说明。`start_server` 里，`load_setting(name).await` 等来这个 `Result`，紧跟的 `?` 做的事你已经认识：是 `Err` 就把它交回去。`main` 前面的 `#[tokio::main]` 让 `main` 也能写成 `async`：异步代码要有东西在背后推着才会往前走，tokio 就是干这件事的 crate，这个属性替你把它准备好（想自己运行，要在 `Cargo.toml` 里加上 tokio 这一行依赖，写法见第 13.1 章）。`main` 里两次调用 `.await`，等来的都是 `Result`，照常用 `match` 分别处理：第一次打印 `listening on 8080`，第二次打印 `problem: unknown setting: theme`。
+
+对照一下。JavaScript 里同一个 `throw`，写在普通函数里和写在 `async` 函数里，对调用的人来说意义完全不同，所以每个 `catch` 都得想清楚“这是当场抛出来的，还是拒绝变成的”。Rust 里没有这个区分：失败永远是 `Err`，只不过要等到 `.await` 的时候它才到；到了以后怎么处理，这一章已经全讲完了。速查表里“被拒绝的 Promise、`.catch()`、未处理的拒绝”对应的是同一个 `Err`，说的就是这个意思。
 
 ### 速查表：JavaScript 和 Rust 里的错误处理
 
@@ -475,6 +833,167 @@ fn main() {
 ```
 
 **关键要点**：有了 `#[from]`，`?` 就能把库交回来的错误变成你自己的一个变体。这样一来，函数只用操心属于它自己的那些失败，而调用的人可以 `match` 各个变体。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：把“没有”变成带说明的错误</strong>（点击展开）</summary>
+
+**挑战**：一张成绩表 `HashMap<&str, u32>` 里存着几个同学的成绩。写一个查找函数：找得到就交回成绩；找不到就交回一个说明“谁没有成绩”的错误，而不是一个光秃秃的 `None`。
+
+1. 用 thiserror 定义错误枚举 `ScoreError`，只有一个变体 `Missing { name: String }`，错误消息写成 `there is no score for {name}`。
+2. 写 `fn score_of(scores: &HashMap<&str, u32>, name: &str) -> Result<u32, ScoreError>`：先用 `get` 查表，再用 `ok_or(…)` 和 `?` 把“找不到”变成 `Err`。注意 `get` 交回的是 `Option<&u32>`，要先接一个 `.copied()` 把数字复制出来，得到 `Option<u32>`（第 6 章用过）。
+3. 在 `main` 里造一张有两个人的成绩表，对一个在表里的人和一个不在表里的人各调用一次，用 `match` 分别打印成绩和错误消息。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+use std::collections::HashMap;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+enum ScoreError {
+    #[error("there is no score for {name}")]
+    Missing { name: String },          // 变体里带着名字：错误消息用得上
+}
+
+fn score_of(scores: &HashMap<&str, u32>, name: &str) -> Result<u32, ScoreError> {
+    let score = scores
+        .get(name)                                                  // Option<&u32>：找到就是一个指向数字的引用
+        .copied()                                                   // Option<u32>：把数字本身复制出来
+        .ok_or(ScoreError::Missing { name: name.to_string() })?;    // None → Err(Missing { … })
+    Ok(score)
+}
+
+fn main() {
+    let scores = HashMap::from([("Ada", 95), ("Grace", 88)]);
+    for name in ["Ada", "Alan"] {
+        match score_of(&scores, name) {
+            Ok(score) => println!("{name} scored {score}"),   // Ada scored 95
+            Err(error) => println!("{error}"),                 // there is no score for Alan
+        }
+    }
+}
+```
+
+**关键要点**：`None` 只说“没有”，说不出为什么没有、缺的是谁。`ok_or` 让你在“没有”变成 `Err` 的那一步把说明写上；说明由 `#[error("…")]` 统一给出，调用的人还能按变体处理。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：失败了再试一次</strong>（点击展开）</summary>
+
+**挑战**：向设置服务要一项设置，它有时会因为网络不好而失败。写一个“最多试几次”的函数：成功了就把值交回去；每失败一次打印一行说明，然后接着试；试完还不行，才交回 `Err`。
+
+题目给定这个时好时坏的函数，不要改它（它假装前两次调用总是失败）：
+
+```rust
+fn fetch_setting(name: &str, attempt: u32) -> Result<String, String> {
+    if attempt < 3 {
+        Err(String::from("the network is down"))
+    } else {
+        Ok(format!("{name} is ready"))
+    }
+}
+```
+
+1. 写 `fn fetch_with_retry(name: &str, attempts: u32) -> Result<String, String>`：用 `for attempt in 1..=attempts`，最多调用 `fetch_setting` 这么多次。
+2. 某一次成功，就用 `return Ok(value)` 立刻带着值离开函数；某一次失败，就打印一行 `attempt 1 for port failed: the network is down` 这样的说明，然后接着试。
+3. 循环走完还没有成功，交回 `Err`，消息写成 `gave up on port after 2 attempts` 这样的句子。
+4. 在 `main` 里调用 `fetch_with_retry("port", 3)` 和 `fetch_with_retry("host", 2)`，用 `{:?}` 打印结果。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+fn fetch_setting(name: &str, attempt: u32) -> Result<String, String> {
+    if attempt < 3 {
+        Err(String::from("the network is down"))
+    } else {
+        Ok(format!("{name} is ready"))
+    }
+}
+
+fn fetch_with_retry(name: &str, attempts: u32) -> Result<String, String> {
+    for attempt in 1..=attempts {
+        match fetch_setting(name, attempt) {
+            Ok(value) => return Ok(value),                    // 成功了：带着值离开函数
+            Err(error) => println!("attempt {attempt} for {name} failed: {error}"),
+        }
+    }
+    Err(format!("gave up on {name} after {attempts} attempts"))   // 每一次都失败了
+}
+
+fn main() {
+    println!("{:?}", fetch_with_retry("port", 3));    // Ok("port is ready")
+    println!("{:?}", fetch_with_retry("host", 2));    // Err("gave up on host after 2 attempts")
+}
+```
+
+运行它，先打印 `port` 的两次失败和 `Ok("port is ready")`，再打印 `host` 的两次失败和 `Err("gave up on host after 2 attempts")`。
+
+**关键要点**：失败是一个普普通通的值，所以“重试”就是一个普通的循环：成功用 `return Ok(…)` 离开，失败记一笔再试，最后把“试过了还是不行”交回给调用的人。在 JavaScript 里，同样的事要用 `try`/`catch` 包住每一次调用。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：检查用户名，只处理一种错误</strong>（点击展开）</summary>
+
+**挑战**：一个网站规定用户名不能是空的，也不能超过 12 个字符。写一个检查函数，把两种违规分别报告成两种错误；再写一个函数，遇到空用户名时改用 `guest`，太长的照旧往上交。
+
+1. 用 thiserror 定义 `UsernameError`，有两个变体：`Empty`（什么都不带，消息是 `the username is empty`）和 `TooLong { length: usize }`（消息是 `the username has {length} characters, at most 12`）。
+2. 写 `fn check_username(text: &str) -> Result<String, UsernameError>`：空的交回 `Err(UsernameError::Empty)`；用 `text.chars().count()` 数一数有几个字符（第 3 章用过），超过 12 就交回 `Err(UsernameError::TooLong { length })`；合格就交回 `Ok(text.to_string())`。
+3. 写 `fn username_or_guest(text: &str) -> Result<String, UsernameError>`：用 `match` 处理 `check_username` 的结果。空的那一种改成 `Ok(String::from("guest"))`；其余的错误用 `return Err(…)` 原样往上交。
+4. 在 `main` 里对 `"ada"`、`""` 和 `"gracehopperlovelace"` 各调用一次 `username_or_guest`，打印交回来的名字或者错误消息。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+enum UsernameError {
+    #[error("the username is empty")]
+    Empty,
+    #[error("the username has {length} characters, at most 12")]
+    TooLong { length: usize },
+}
+
+fn check_username(text: &str) -> Result<String, UsernameError> {
+    if text.is_empty() {
+        return Err(UsernameError::Empty);
+    }
+    let length = text.chars().count();          // 数一数有几个字符
+    if length > 12 {
+        return Err(UsernameError::TooLong { length });
+    }
+    Ok(text.to_string())
+}
+
+fn username_or_guest(text: &str) -> Result<String, UsernameError> {
+    match check_username(text) {
+        Ok(name) => Ok(name),
+        Err(UsernameError::Empty) => Ok(String::from("guest")),   // 空的：改用 guest
+        Err(other) => return Err(other),                          // 其余的：原样往上交
+    }
+}
+
+fn main() {
+    for text in ["ada", "", "gracehopperlovelace"] {
+        match username_or_guest(text) {
+            Ok(name) => println!("{text:?} -> {name}"),     // "ada" -> ada；"" -> guest
+            Err(error) => println!("{text:?} -> {error}"),  // "gracehopperlovelace" -> the username has 19 characters, at most 12
+        }
+    }
+}
+```
+
+**关键要点**：一种失败对应一个变体，变体里的字段（`length`）把“错了多少”带给调用的人。`match` 让你只接住自己能处理的那一种，其余的用 `return Err(…)` 明明白白地往上交，相当于 JavaScript 里的 `if (e instanceof …) { … } else { throw e; }`。
 
 </details>
 </details>

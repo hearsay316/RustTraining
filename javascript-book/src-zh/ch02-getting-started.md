@@ -33,7 +33,7 @@
 ***
 ## 安装 Rust
 
-安装 Node.js 有两种常见办法：从 nodejs.org 下载安装程序，或者用 nvm 这类**版本管理器**（帮你装好几个版本、来回切换的工具）。Rust 在所有操作系统上只有一种官方的安装办法：**rustup**。它会把编译器和配套工具一起装好，以后更新它们、切换版本也靠它。打开 https://rustup.rs 这个网页，照着上面的说明做。
+安装 Node.js 有两种常见办法：从 nodejs.org 下载安装程序，或者用 nvm 这类**版本管理器**（帮你装好几个版本、来回切换的工具）。Rust 这边，官方推荐的安装工具在所有操作系统上都是同一个：**rustup**。它会把编译器和配套工具一起装好，以后更新它们、切换版本也靠它。打开 https://rustup.rs 这个网页，照着上面的说明做。
 
 > **📖 名词解释**（安装时会遇到的词）
 > - **编译器（compiler）**：把你写的代码翻译成计算机能直接执行的指令的程序。Rust 的编译器叫 `rustc`。
@@ -54,7 +54,7 @@ $ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 ### Windows
 
-从 https://rustup.rs 下载 `rustup-init.exe` 并运行它。按回车接受默认的选项。安装程序可能会提议顺便安装 Microsoft C++ Build Tools：Rust 在 Windows 上需要靠它来生成可执行文件，所以同意安装。如果你用的是 WSL（Windows Subsystem for Linux，在 Windows 里面运行的 Linux 子系统），就改在它里面按 Linux 的步骤做。
+从 https://rustup.rs 下载 `rustup-init.exe` 并运行它。按回车接受默认的选项。安装程序可能会提议顺便安装 Visual Studio（微软的一套开发工具，Rust 在 Windows 上生成可执行文件要用的 Microsoft C++ Build Tools 就在里面），所以同意安装。如果你用的是 WSL（Windows Subsystem for Linux，在 Windows 里面运行的 Linux 子系统），就改在它里面按 Linux 的步骤做。
 
 ### 检查安装是否成功
 
@@ -146,7 +146,7 @@ $ cargo new hello
 $ cd hello
 ```
 
-`cargo new hello` 会建好 `hello` 文件夹，写好 `Cargo.toml`、带有 `Hello, world!` 程序的 `src/main.rs`，还有一个 `.gitignore`（一份清单，告诉 git 哪些文件不用管；git 是一个帮你记录文件改动历史的工具）。如果这个文件夹本来不在任何一个 git 仓库里（git 仓库就是交给 git 管理、由它记录改动历史的文件夹），它还会顺手建一个 git 仓库。新建的文件夹长这样：
+`cargo new hello` 会建好 `hello` 文件夹，写好 `Cargo.toml`、带有 `Hello, world!` 程序的 `src/main.rs`，还有一个 `.gitignore`（一份清单，告诉 git 哪些文件不用管；git 是一个帮你记录文件改动历史的工具）。如果这个文件夹本来不在任何一个 git 仓库里（git 仓库就是交给 git 管理、由它记录改动历史的文件夹），它还会顺手建一个 git 仓库。运行这条命令时，Cargo 还会打印一行 ``Creating binary (application) `hello` package``，意思是“建好了一个叫 `hello` 的应用程序”，后面有时还跟着一行以 `note:` 开头的提示，都不用细看。新建的文件夹长这样：
 
 ```text
 hello/
@@ -169,6 +169,23 @@ Hello, world!
 ```
 
 前三行是 Cargo 打印的（在 Windows 上，第三行写的是 `target\debug\hello.exe`），最后一行才是你的程序打印的。从这里开始，例子都不再写出 Cargo 的这三行。
+
+### 工程文件夹里的每一样东西
+
+第一次 `cargo run` 跑完，再去看 `hello` 文件夹，会比刚建好时多出两样：`Cargo.lock` 和 `target`。每一样是干什么的，列成一张表：
+
+| 文件或文件夹 | 什么时候出现的 | 它的作用 |
+|---|---|---|
+| `Cargo.toml` | `cargo new` | 项目的“信息卡”：名字、版本、版次。以后要用的 crate 也登记在这里。 |
+| `src/main.rs` | `cargo new` | 你的程序。每次 `cargo run`，Cargo 都先来找这个文件。 |
+| `.gitignore` | `cargo new` | 一份名单，写着 git 不用管的文件。`cargo new` 只写了 `/target` 这一行。 |
+| `.git/` | `cargo new` | git 存放改动记录的地方。只有 `cargo new` 顺手建了 git 仓库时才有，平时不用碰。 |
+| `target/` | 第一次构建 | 构建出来的东西。编译好的程序就在里面的 `debug` 文件夹里：macOS 和 Linux 上叫 `hello`，Windows 上叫 `hello.exe`。 |
+| `Cargo.lock` | 第一次构建 | 一张“小票”，记着每个依赖实际用的是哪个版本，这一章后面会讲。 |
+
+分清哪些是你写的、哪些是工具生成的：`src/main.rs` 由你亲手写；`Cargo.toml` 平时让 Cargo 替你改（比如以后添加依赖的时候）；`target/` 和 `Cargo.lock` 都是自动生成的，不用手动去改。
+
+还记得“印好的操作卡”吗？编译好的程序就是一个独立的文件，不经过 cargo 也能运行。进入 `hello` 文件夹，在 macOS 和 Linux 上运行 `./target/debug/hello`，在 Windows 的 PowerShell 里运行 `.\target\debug\hello.exe`，照样打印 `Hello, world!`。
 
 ***
 ## Cargo 对比 npm
@@ -199,7 +216,7 @@ edition = "2024"
 [dependencies]
 ```
 
-`name` 和 `version` 在两边意思相同；在 Rust 里，这个名字也是可执行文件的名字，而且新项目从 `0.1.0` 开始。Cargo 不需要 `scripts`（npm 里登记“脚本命令”的那一栏）：它的命令都是内置的。`edition` 选的是语言规则的“版次”；每三年出一个新的 edition，老项目照样能编译。
+`name` 和 `version` 在两边意思相同；在 Rust 里，这个名字也是可执行文件的名字，而且新项目从 `0.1.0` 开始。Cargo 不需要 `scripts`（npm 里登记“脚本命令”的那一栏）：它的命令都是内置的。`edition` 选的是语言规则的“版次”；每三年出一个新的版次，老项目照样能编译。
 
 ### 常用命令
 
@@ -223,7 +240,7 @@ edition = "2024"
 
 npm 从 npmjs.com 上的 npm 注册表下载包。Cargo 从 https://crates.io 下载 **crate**，这是 Rust 里对“包”的叫法；crates.io 是它的默认注册表。
 
-`npm install lodash` 会往 `package.json` 里加一行，同时马上把 `node_modules` 文件夹填满。`cargo add serde_json` 只是在 `[dependencies]` 下面加一行 `serde_json = "1.0.157"`，带着当前的版本号；到下一次构建之前，什么都不会被下载。Rust 项目里没有 `node_modules` 文件夹：Cargo 把下载来的 crate 放在一个缓存里，就是你家目录下 `.cargo` 文件夹里的 `registry` 文件夹，所有项目共用这一份。
+`npm install lodash` 会往 `package.json` 里加一行，同时马上把 `node_modules` 文件夹填满。`cargo add serde_json` 只是在 `[dependencies]` 下面加一行 `serde_json = "1.0.157"`，带着当前的版本号；到下一次构建之前，crate 本身不会被下载。Rust 项目里没有 `node_modules` 文件夹：Cargo 把下载来的 crate 放在一个缓存里，就是你家目录下 `.cargo` 文件夹里的 `registry` 文件夹，所有项目共用这一份。
 
 > **💡 生活比喻**
 > 菜谱上只写“要用酱油，1 开头的版本都行”。你第一次做这道菜，实际买到的是 1.0.157 版。为了下次做出一模一样的味道，你把“酱油 1.0.157 版”记在小票上，以后每次都照着小票买。
@@ -283,11 +300,11 @@ $ cargo run
 Hello, world!
 ```
 
-上面 JavaScript 那段做的事：`process.argv` 是一个数组，里面按顺序放着你在命令行上敲的每一个词。`process.argv[2]` 取出数组里下标为 2 的那个值。后面的 `?? "world"` 的意思是“如果左边是 `null` 或 `undefined`（都表示“这里没有值”），就用右边的 `"world"`”。最后一行用模板字符串把问候语拼出来，再打印到屏幕上。Rust 那段做的是同一件事：取出第一个参数，没有就用 `"world"`，然后打印。
+上面 JavaScript 那段做的事：`process.argv` 是一个数组，里面按顺序放着你在命令行上敲的每一个词。`process.argv[2]` 取出数组里下标为 2 的那个值。后面的 `?? "world"` 的意思是“如果左边是 `null` 或 `undefined`（都表示“这里没有值”），就用右边的 `"world"`”。最后一行用模板字符串把问候语拼出来，再打印到屏幕上。Rust 那段做的是同一件事：取出第一个参数，没有就用 `"world"`，然后打印。两边的 `const name = …` 和 `let name = …` 做的也是同一件事：定一个名叫 `name` 的变量，把算出来的值放进去（Rust 的 `let` 第 3 章细讲）。
 
 两个列表都以程序自己开头，所以第一个真正的参数不在下标 0 上。在 Node 里，`process.argv[1]` 是脚本文件，所以参数从下标 2 开始。在 Rust 里中间没有脚本：`std::env::args()` 先给出程序的路径，参数从下标 1 开始。
 
-`.nth(1)` 取出下标 1 上的元素，返回一个 `Option`：有这个参数时是 `Some(value)`，没有时是 `None`。`unwrap_or` 把值交还给你，没有值时就交还它自己的那个参数，就像 JavaScript 里的 `??`（见 [第 6 章 — 枚举与模式匹配](ch06-enums-and-pattern-matching.md)）。
+`.nth(1)` 取出下标 1 上的元素，返回一个 `Option`：有这个参数时是 `Some(value)`，没有时是 `None`。`unwrap_or` 把值交还给你，没有值时就交还它自己的那个参数，就像 JavaScript 里的 `??`（见 [第 6 章 — 枚举与模式匹配](ch06-enums-and-pattern-matching.md)）。`unwrap_or` 括号里的 `String::from("world")` 的意思是“造出一段文字 `"world"`”，`String` 是 Rust 里表示一段文字的类型（第 3 章细讲）。
 
 ### 环境变量：`process.env` 对比 `std::env::var()`
 
@@ -320,6 +337,50 @@ Hi, Ada!
 
 `process.env.GREETING` 在变量没有设置时是 `undefined`；`std::env::var("GREETING")` 返回一个 `Result`：变量存在时是 `Ok(value)`，不存在时是 `Err`。`Result` 是 Rust 用来“要么给出一个值，要么给出一个错误”的办法，`unwrap_or` 在它上面的用法和在 `Option` 上一样（见 [第 9 章 — 错误处理](ch09-error-handling.md)）。想遍历每一个变量，用 `std::env::vars()`，就像 `Object.entries(process.env)`。
 
+### 参数是文字：`Number()` 对比 `parse()`
+
+> **📖 名词解释**（这一节的词）
+> - **`String`**：Rust 里“一段文字”的类型。命令行参数和环境变量的值都是它。
+> - **`parse()`（解析）**：把一段文字按你指定的类型读懂，变成一个数字。文字不是数字时它会失败，所以交回来的是一个 `Result`。
+> - **`i32`**：Rust 里最常用的一种整数类型，可以是负数。
+
+前面读到的参数和环境变量都是直接打印出来的。可命令行上的词常常是数字：年龄、次数、价格。来看一个更实际的例子：读一个年龄，算出明年几岁。
+
+```js
+// JavaScript —— 命令行上的参数是文字，不是数字
+const age = process.argv[2] ?? "17";   // 第一个参数，没给就是 "17"
+console.log(age + 1);                  // 171
+console.log(Number(age) + 1);          // 18
+```
+
+上面这段 JavaScript 代码做的事：程序读出第一个参数，没给就当作 `"17"`。注意引号：它是一段文字，不是数字。所以第一个 `console.log` 没有做加法，而是把 `1` 接在文字后面，打印出 `171`（加号一遇到文字，就改成拼接，第 1 章见过）。想真的加一，得先用 `Number(…)` 把文字变成数字，第二个 `console.log` 打印的才是 `18`。
+
+```rust
+// Rust —— 参数是 String：要当数字用，得先 parse()
+fn main() {
+    let age_text = std::env::args().nth(1).unwrap_or(String::from("17"));
+    // println!("{}", age_text + 1);   // ❌ error[E0308]: mismatched types（文字不能直接和整数相加）
+    let age = age_text.parse::<i32>().unwrap_or(0);
+    println!("{}", age + 1);   // cargo run -- 17 → 18
+}
+```
+
+上面这段 Rust 代码做的事：先取出第一个参数，没给就是 `"17"`，这时 `age_text` 还是文字。被注释掉的那一行想直接拿它加 `1`，编译不过。接着调用 `parse()` 把它变成数字：`parse` 能变成好几种数字，所以要用 `::<i32>` 说明要哪一种。最后一行才是真正的加法，打印 `18`。
+
+和 JavaScript 比起来，有两处不一样。第一处：忘了转换。JavaScript 悄悄拼出 `171`，要等到看结果时才发现不对；Rust 则编译不过。把被注释的那一行放回去，编译器报的是 `E0308`：在 Rust 里，一段文字后面的 `+`，意思是“再接一段文字”，所以编译器以为 `1` 也应该是一段文字。第二处：文字变不成数字的时候。运行 `node index.js x`，`Number("x")` 得到 `NaN`（“不是数字”，第 1 章见过），算出来的还是 `NaN`。Rust 的 `parse` 交回来的是一个 `Result`，变不成数字就是 `Err`，`unwrap_or(0)` 这时用上默认值 `0`，和它在 `std::env::var()` 上的用法一模一样。默认值由你来定，这里是 `0`，换成别的数也行。
+
+```bash
+$ node index.js x
+x1
+NaN
+$ cargo run -- x
+1
+$ cargo run -- -5
+-4
+```
+
+最后的 `-5` 说明以短横线开头的参数也能传进去：写了 `--`，它就交给了你的程序，不会被 Cargo 当成自己的选项。
+
 ***
 ## 初识 clap
 
@@ -343,6 +404,8 @@ clap = { version = "4", features = ["derive"] }
 ```
 
 `cargo add clap --features derive` 写出的就是这一行，只是版本号是完整的当前版本号。`features` 用来打开一个 crate 里可选的部分；`derive` 让 clap 根据一个结构体的定义来生成解析器。
+
+新一点的 cargo（1.100 就是）发现依赖声明了却还没用到，会警告 `unused dependency`，还会建议你把它删掉。所以加好 clap、还没把下面 Rust 那段代码换上去之前，先运行 `cargo run` 的话，会看到一条 ``warning: unused dependency `clap` ``。它不影响运行，也别照它说的删：下面 Rust 那段代码就要用到 clap。
 
 ```js
 // JavaScript —— commander 用一连串首尾相接的调用来描述参数
@@ -410,6 +473,138 @@ Options:
 
 在 Windows 上，Usage 那一行写的是 `hello.exe`。你没有写过任何帮助文字，也没有写过“缺少 name”时的错误消息；两样都是 clap 根据这个结构体做出来的。[第 15 章 — 迁移模式和案例研究](ch15-migration-patterns-and-case-studies.md) 会把一个用 commander 写的工具改写成 clap。
 
+### 常见错误
+
+这一章的代码都很短，卡住人的常常只是一个小地方。下面两个几乎人人都会遇到一次。
+
+**错误一：`println!` 的占位符和参数对不上。**
+
+```rust,ignore
+// Rust —— ❌ 格式字符串里有三个占位符，后面却只有一个参数
+fn main() {
+    let a = 3;
+    let b = 4;
+    println!("{} + {} = {}", a + b);
+}
+```
+
+```text
+error: 3 positional arguments in format string, but there is 1 argument
+ --> src/main.rs:5:15
+  |
+5 |     println!("{} + {} = {}", a + b);
+  |               ^^   ^^   ^^   -----
+```
+
+这是一段完整的编译器报错。不用整段读，只看箭头。`src/main.rs:5:15` 说出事的位置：第 5 行、第 15 列。下面那行把出事的代码原样摘出来，三条 `^^` 指着三个占位符，`-----` 指着后面唯一的那个参数 `a + b`。第一行是结论：格式字符串里有 3 个位置参数，后面却只有 1 个参数。位置参数（positional argument）就是 `{}` 这种不写名字的占位符，按前后的位置依次对应后面的值。它和前面 clap 一节说的“位置参数”（命令行上不带短横线的参数）只是碰巧同名，不是一回事。编译器的报错到这里就结束了；最后 cargo 还会补一行 ``error: could not compile `hello` (bin "hello") due to 1 previous error``，只是说“没能编译出程序”，不是又出了一个错。
+
+为什么错：每个 `{}` 都要有一个值来填，三个 `{}` 就得有三个值。`a + b` 是先算出一个值，再交给 `println!`，所以只算一个。怎样改：把 `a`、`b` 和 `a + b` 分开，作为三个值交过去。
+
+```rust
+// Rust —— ✅ 三个占位符，后面跟着三个参数
+fn main() {
+    let a = 3;
+    let b = 4;
+    println!("{} + {} = {}", a, b, a + b);   // 3 + 4 = 7
+}
+```
+
+以后遇到任何编译器的报错，都先找 `-->` 那一行里的行号，再找箭头指的地方。
+
+**错误二：把程序的选项写在了 `--` 的前面。**
+
+接着用上面那个带 `--times` 的程序：
+
+```bash
+$ cargo run --times 3
+error: unexpected argument '--times' found
+
+  tip: a similar argument exists: '--timings'
+  tip: to pass '--times' as a value, use '-- --times'
+
+Usage: cargo.exe run --timings [ARGS]...
+
+For more information, try '--help'.
+```
+
+（这是 Windows 上的输出。在 macOS 和 Linux 上，`Usage` 那一行写的是 `cargo run --timings [ARGS]...`。Cargo 的版本不同，这几行的措辞也可能略有不同。）
+
+这个报错里没有箭头，看第二条 `tip:`：`to pass '--times' as a value, use '-- --times'`（想把 `--times` 当成一个值传过去，就写 `-- --times`）。为什么错：`--` 之前的选项由 Cargo 自己读，而 Cargo 没有 `--times` 这个选项，所以报错，你的程序根本没有被运行。怎样改：在程序的参数前面补上 `--`：
+
+```bash
+$ cargo run -- Grace --times 2
+Hello, Grace!
+Hello, Grace!
+```
+
+最省心的办法是每次都写 `--`，不用去想哪个词会不会被 Cargo 截走。
+
+还有一句报错你多半也会碰到。刚打开一个终端，或者不小心退出了 `hello` 文件夹，这时运行 `cargo run`，Cargo 会说 ``could not find `Cargo.toml` in `/home/ada` or any parent directory``（在 `/home/ada` 和它的上层文件夹里，都找不到 `Cargo.toml`；Windows 上这个路径是 `C:\Users\ada` 这样的写法）。文件并没有丢，只是你站的文件夹不对：先 `cd hello`，再运行。
+
+### 深入一点：`std::env::args()` 是一条只能走一遍的传送带
+
+> **📖 名词解释**（这一节的词）
+> - **迭代器（iterator）**：一条传送带，每次吐出一个值，直到没有为止。第 12 章会细讲。`std::env::args()` 交回来的就是一个迭代器。
+> - **`mut`**：写在 `let` 后面，表示这个变量可以被改动。Rust 的变量默认不能改，第 3 章会讲。
+
+`std::env::args().nth(1)` 这一章里你写了好几次，一直没出问题。可是想读第二个参数时，很多人会照着它再写一次 `nth(1)`，取到的却不是想要的那一个，而且程序不报错。原因藏在 `args()` 的一个特点里。
+
+> **💡 生活比喻**
+> 寿司店的传送带从你面前经过，盘子一格一格排过来。你看中了第 1 格的那一盘，就得看着它前面的格子先过去，然后把它取下来。取走以后，那一格就空了。这时再喊一次“往前数一格，取一盘”，传送带不会倒回去：它从眼前经过的这一盘接着数，先放过这一盘，把再下一盘给你。想重新从头数，得等店员再放上一条新的传送带。
+>
+> 对应到程序里：传送带是 `std::env::args()` 交出来的迭代器；每一盘是命令行上的一个词；`nth(1)` 是“先放过一格，再取走下一格上的东西”；“新的一条传送带”是再调用一次 `std::env::args()`。
+
+先看 JavaScript。`process.argv` 不是传送带，而是一张写好的清单，同一个位置想看几次就看几次：
+
+```js
+// JavaScript —— process.argv 是一个数组：同一个下标想取几次就取几次
+const args = process.argv;
+console.log(args[2]);   // Ada
+console.log(args[2]);   // Ada —— 同一个下标，再取一次还是它
+console.log(args[3]);   // Grace
+```
+
+上面这段 JavaScript 代码做的事：`args` 就是 `process.argv` 这个数组。下标 2 取了两次，两次都是第一个参数；下标 3 是第二个参数。运行 `node index.js Ada Grace`，打印出 `Ada`、`Ada`、`Grace`。
+
+Rust 这边换成传送带。前面每次都是写 `std::env::args().nth(1)`：拿出一条新传送带，取走一样东西，传送带就不要了。这次先把传送带本身留在一个变量里，再在它上面取两次（下面几段 Rust 代码都用不到 clap：要是还在 `hello` 项目里做，cargo 会警告 `unused dependency`，照前面说的不用管它）：
+
+```rust
+// Rust —— args() 是一条传送带：走过去的格子就空了
+fn main() {
+    let mut args = std::env::args();   // 一条新的传送带。加了 mut，它才能往前走
+    let first = args.nth(1).unwrap_or(String::from("(没有)"));
+    let again = args.nth(1).unwrap_or(String::from("(没有)"));
+    println!("{} {}", first, again);   // cargo run -- Ada Grace Hopper → Ada Hopper
+}
+```
+
+上面这段 Rust 代码做的事：第一个 `nth(1)` 先放过第 0 格（那是程序自己的路径），取走第 1 格上的 `Ada`。这也解释了前面说的“参数从下标 1 开始”。这时传送带停在 `Grace` 面前。第二个 `nth(1)` 是从停下的地方接着数：它放过了 `Grace`，取走的是再下一格上的 `Hopper`。所以打印出 `Ada Hopper`，`Grace` 不见了。程序没有报错，只是悄悄给了你不对的结果，这种错比报错更难找。
+
+所以要读前两个参数，得换一种写法。最简单的一种：每调用一次 `std::env::args()`，都是一条新的传送带，各取各的：
+
+```rust
+// Rust —— 要前两个参数：每调用一次 args()，都是一条新的传送带
+fn main() {
+    let first = std::env::args().nth(1).unwrap_or(String::from("(没有)"));
+    let second = std::env::args().nth(2).unwrap_or(String::from("(没有)"));
+    println!("{} {}", first, second);   // cargo run -- Ada Grace → Ada Grace
+}
+```
+
+另一种是只用一条传送带：取走第一个以后，`next()` 取下一格。
+
+```rust
+// Rust —— 或者只用一条传送带：取走第一个以后，next() 取下一格
+fn main() {
+    let mut args = std::env::args();
+    let first = args.nth(1).unwrap_or(String::from("(没有)"));
+    let second = args.next().unwrap_or(String::from("(没有)"));
+    println!("{} {}", first, second);   // cargo run -- Ada Grace → Ada Grace
+}
+```
+
+两种都对。第一种多敲一次 `std::env::args()`，读起来最直白，参数只有两三个时用它；第二种按顺序往下取，参数再多也不用每次从头数。可是参数一多，尤其再带上 `--times` 这样的选项，两种写法都很快变得难读、容易出错。那就是该用 clap 的时候了：本章前面那个结构体，就是让 clap 替你读命令行、检查参数的。
+
 > 📌 **另请参阅：** [第 8.1 章 — 包管理：Cargo 和 npm](ch08-1-package-management-cargo-vs-npm.md) 更深入地讲版本和 `Cargo.lock`；[第 16.2 章 — Rust 工具生态](ch16-2-rust-tooling-ecosystem.md) 把每个 Rust 工具和它在 JavaScript 里的对应物逐一比较。
 
 ---
@@ -439,6 +634,67 @@ fn main() {
 ```
 
 **关键要点**：`nth(1)` 返回的是 `Option`，`var()` 返回的是 `Result`，但两者都有 `unwrap_or`，所以一个默认值就代替了 JavaScript 里用 `||` 和 `??` 连起来的一串。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：两个数相加</strong>（点击展开）</summary>
+
+**挑战**：写一个叫 `add` 的程序，把命令行上的两个数相加，打印出一个算式，比如 `3 + 4 = 7`。
+
+1. 用 `cargo new add` 创建项目。
+2. 读出第 1 个和第 2 个参数。提示：`std::env::args().nth(1)` 和 `std::env::args().nth(2)`，每调用一次 `args()` 都是一条新的传送带。
+3. 参数是文字。用 `parse::<i32>()` 把它们变成数字。参数没给，或者不是数字时，就当作 `0`。
+4. 用一句 `println!` 打印 `a + b = 和`，一行里要有三个数。
+5. 测一测：`cargo run -- 3 4` 打印 `3 + 4 = 7`；`cargo run -- 3` 打印 `3 + 0 = 3`；`cargo run -- 3 x` 打印 `3 + 0 = 3`；`cargo run -- -5 2` 打印 `-5 + 2 = -3`。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+fn main() {
+    // 读出两个参数，没给就当 "0"
+    let a_text = std::env::args().nth(1).unwrap_or(String::from("0"));
+    let b_text = std::env::args().nth(2).unwrap_or(String::from("0"));
+    // 文字变成数字；变不成的（比如 "x"）也当 0
+    let a = a_text.parse::<i32>().unwrap_or(0);
+    let b = b_text.parse::<i32>().unwrap_or(0);
+    println!("{} + {} = {}", a, b, a + b);   // cargo run -- 3 4 → 3 + 4 = 7
+}
+```
+
+**关键要点**：命令行上的参数一律是文字。要当数字用，必须先 `parse()`，并且想好变不成数字时怎么办，这里用的是 `unwrap_or(0)`。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：天气播报</strong>（点击展开）</summary>
+
+**挑战**：写一个叫 `weather` 的程序，打印一句 `friend, Beijing today: sunny.`。名字来自第一个参数，城市来自环境变量 `CITY`，天气来自环境变量 `WEATHER`。环境变量像贴在公告栏上的便条：程序一个字不改，换一张便条，输出就跟着变。
+
+1. 用 `cargo new weather` 创建项目。
+2. 用 `std::env::args().nth(1)` 读名字，没给参数时用 `friend`。
+3. 用 `std::env::var(…)` 读 `CITY` 和 `WEATHER`，没设置时分别用 `Beijing` 和 `sunny`。不需要 `if`。
+4. 用一句 `println!` 把三样拼成上面那一行。
+5. 测一测：`cargo run -- Amy` 打印 `Amy, Beijing today: sunny.`；`CITY=Shanghai WEATHER=rain cargo run -- Amy` 打印 `Amy, Shanghai today: rain.`；`cargo run` 打印 `friend, Beijing today: sunny.`。（这是 Linux 和 macOS 终端里的写法；在 Windows 上，换成前面“环境变量”一节里 PowerShell 或 cmd 的写法。）
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+fn main() {
+    // 名字：第一个参数，没给就是 "friend"
+    let name = std::env::args().nth(1).unwrap_or(String::from("friend"));
+    // 城市和天气：环境变量，没设置就用默认值
+    let city = std::env::var("CITY").unwrap_or(String::from("Beijing"));
+    let weather = std::env::var("WEATHER").unwrap_or(String::from("sunny"));
+    println!("{}, {} today: {}.", name, city, weather);   // cargo run -- Amy → Amy, Beijing today: sunny.
+}
+```
+
+**关键要点**：读参数得到的是 `Option`，读环境变量得到的是 `Result`，两种都能用 `unwrap_or` 给出默认值。想让程序不改代码就能换一种行为，环境变量是最简单的办法。
 
 </details>
 </details>

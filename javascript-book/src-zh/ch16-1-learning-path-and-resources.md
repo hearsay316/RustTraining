@@ -28,13 +28,25 @@
 
 ### 第 1 阶段 —— 巩固：改造综合大项目（第 1 周）
 
-读懂所有权是一回事，自己拿一个设计上的主意又是另一回事。在读任何新东西之前，先回到短链接服务，动手改它：一次只改一处，每改完一处就运行一次 `cargo test`。第 17 章结尾列的点子就是起点：把链接存进一个文件里；让客户端（调用这个服务的程序）自己选短码；加上 `DELETE /links/{id}`（一个用来删除链接的接口）。顺着这本书讲过的内容，还有两个点子：把那一个源文件（你亲手写的代码文件）拆成一个库 crate，数据类型、存储和处理函数各占一个模块（把一段相关的代码圈在一起的一块，第 8 章讲过）；从环境变量里读设置（操作系统交给程序的一些设置值，第 2 章讲过）。等这些改动你觉得轻松了，把项目文件夹删掉，从一个空文件夹开始把服务重新做一遍，不许翻书。这第二遍，才把这些东西真正变成你自己的。
+读懂所有权是一回事，自己做设计上的决定又是另一回事。在读任何新东西之前，先回到短链接服务，动手改它：一次只改一处，每改完一处就运行一次 `cargo test`。第 17 章结尾列的点子就是起点：把链接存进一个文件里；让客户端（调用这个服务的程序）自己选短码；加上 `DELETE /links/{id}`（一个用来删除链接的接口）。顺着这本书讲过的内容，还有两个点子：把那一个源文件（你亲手写的代码文件）拆成一个库 crate，数据类型、存储和处理函数各占一个模块（把一段相关的代码圈在一起的一块，第 8 章讲过）；从环境变量里读设置（操作系统交给程序的一些设置值，第 2 章讲过）。等这些改动你觉得轻松了，把项目文件夹删掉，从一个空文件夹开始把服务重新做一遍，不许翻书。这第二遍，才把这些东西真正变成你自己的。
+
+**这一阶段的过关清单。** 下面每一项都写着怎样才算做完。全部做到，再进第 2 阶段。
+
+- **链接存进文件**：按 `Ctrl+C` 停掉服务，再启动。上一回建的短链还能跳转，访问次数也还在。
+- **客户端自己选短码**：创建链接的请求里带了 `id`，就用它；这个短码已经被别人用了，就回答状态码 409（“冲突”）。
+- **删除接口**：用 `DELETE /links/{id}` 删掉一条链接。删完再访问这个短码，得到 404（“没找到”）；再删一次，也是 404。
+- **拆开源文件**：把那一个源文件拆成一个库 crate（只放给别人调用的代码、自己不能单独运行的那一半），数据类型、存储和处理函数各占一个模块。每拆一块就运行一次 `cargo test`，全部通过才算拆完。
+- **读环境变量**：端口从环境变量里读。没设置的时候用默认值，并且写一个测试证明这一点。
+
+“存进文件”“删除接口”和它们的测试，[第 17.1 章 — 毕业项目进阶：保存到文件、删除短链和更多测试](ch17-1-capstone-next-steps.md) 会带着你一步一步做。建议你先自己试上一两天，再去读它：那时你心里已经有了“我是怎么做的”，两边一对比，收获才大。
+
+最后那一遍重做，别急着打开编辑器。先拿一张纸，写下三样东西：有哪几种数据（结构体和枚举）、有几条路由（“什么样的请求交给哪个函数”的规矩）、每条路由调用哪个处理函数。这张纸就是你的设计图。写代码的时候只看它，不翻书；哪一步写不下去，就在纸上记一笔。那一处就是你下回重做之前要重读的地方。
 
 ### 第 2 阶段 —— 继续：读这本书没讲到的内容（第 2–3 周）
 
-*The Rust Programming Language*——大家通常叫它“the Book”（那本书）——是 Rust 的官方入门书，在 [doc.rust-lang.org/book](https://doc.rust-lang.org/book/) 上免费阅读，也有纸质版出售。Rust 项目组给新手指的就是这本书，所以大家聊 Rust 时用的都是它里面的说法：别人写文章说“the Book 里讲过”，或者提到它某一章的名字，指的就是这本书。它的大部分内容这本书都讲过了，只是换成了 JavaScript 程序员熟悉的角度：所有权、结构体、枚举、模块、集合、错误、泛型、闭包和迭代器在本书里是第 3 章到第 12 章，测试是第 14.1 章。只有某个话题你觉得还没把握时，才回去翻它对应的部分。下面这些，是这本书没讲的，按标题去找来读：
+*The Rust Programming Language*——大家通常叫它“the Book”（那本书）——是 Rust 的官方入门书，在 [doc.rust-lang.org/book](https://doc.rust-lang.org/book/) 上免费阅读，也有纸质版出售。Rust 项目组给新手指的就是这本书，所以大家聊 Rust 时用的都是它里面的说法：别人写文章说“the Book 里讲过”，或者提到它某一章的名字，指的就是这本书。它的大部分内容这本书都讲过了，只是换成了 JavaScript 程序员熟悉的角度：所有权、结构体、枚举、模块、集合、错误、泛型、闭包和迭代器在本书里是第 3 章到第 12 章，测试是第 14.1 章。只有某个话题你觉得还没把握时，才回去翻它对应的部分。下面这些，是这本书没讲到或者只讲了一部分的，按标题去找来读：
 
-- **Smart Pointers（智能指针）**：`Box<T>` 把一个值放到堆上（堆是程序运行时才去申请的大仓库）；`Deref` 是一个 trait（能力清单），它让智能指针能用在“里面包着的那个值”该出现的地方；还有 `Drop`（它规定一个值被丢掉时要做什么）。第 7.1 章讲过几个用来共享的指针 `Rc`、`RefCell`、`Arc` 和 `Weak`；the Book 的这一章补上剩下的部分。
+- **Smart Pointers（智能指针）**：`Box<T>` 把一个值放到堆上（堆是程序运行时才去申请的大仓库）；`Deref` 是一个 trait（能力清单），它让智能指针能用在“里面包着的那个值”该出现的地方；还有 `Drop`（它规定一个值被丢弃时要做什么）。第 7.1 章讲过几个用来共享的指针 `Rc`、`RefCell`、`Arc` 和 `Weak`；the Book 的这一章补上剩下的部分。
 - **Fearless Concurrency（无畏并发）**：第 13 章那些内容的底子，只是不再拿 JavaScript 的事件循环（安排各个任务先后执行的那个循环）来对比。
 - **Fundamentals of Asynchronous Programming: Async, Await, Futures, and Streams（异步编程基础）**：读它是为了两样东西。一是 *stream*（流），它是异步世界里的迭代器，像一条传送带，每次吐出一个将来才到的结果；二是 `async` 背后的那几个 trait。
 - **Patterns and Matching（模式与匹配）**：把模式（`match` 里用来比对形状的那种写法）的语法浏览一遍，补上第 6 章和第 2.1 章没展示的部分。
@@ -42,6 +54,39 @@
 - **两个项目**：*An I/O Project: Building a Command Line Program*（一个 I/O 项目：做一个命令行程序，里面是一个叫 `minigrep` 的小搜索工具）和 *Final Project: Building a Multithreaded Web Server*（结业项目：做一个多线程 Web 服务器——一个带线程池的服务器，要你自己动手写出来。线程池就是一组数目固定的线程，像一组工人，来了请求就接一个）。先把每个项目自己做一遍，再读那一章对照。
 
 the Book 的 *Advanced Features*（高级特性）那一章可以先不读；下面进阶话题的清单会告诉你什么时候该回头看它。
+
+**这一阶段的过关清单。**
+
+- **每读一章，动手跑一遍**：把书里的例子敲进一个用 `cargo new` 新建的空项目里运行。再改一个值，先猜输出会怎么变，然后运行确认。
+- **读完合上书，写三句话**：这一章解决什么问题？用了什么办法？什么时候不该用它？写不出来，说明还没读懂，回去再读那一节。
+- **两个项目先做后读**：每个项目开头都有一段，说明它要做什么。读完那一段就合上书自己做；卡住超过半小时，再去看对应的那一节。做完以后比一比：它的做法和你的做法哪里不一样，为什么。
+- **回本书对照一次**：重读 [第 7.1 章 — 共享的值：Rc、RefCell 和 Arc](ch07-1-shared-values-smart-pointers.md) 里你当时没完全读懂的那几句，再读 the Book 的 *Smart Pointers* 里讲同一件事的那几段。两边对照着读，比只读一边懂得快。
+
+打开 the Book 的目录时，你大概想知道哪几章可以跳过。下面这张表按 the Book 的章名列出本书对应的部分。不按章号列，是因为它改版以后章号会变，标题一般不变。写着“没有对应”或“讲了一部分”的，就是第 2 阶段要去读的。
+
+| the Book 里的章（按标题找） | 本书中对应的部分 |
+|---|---|
+| Getting Started | [第 2 章 — 上手入门](ch02-getting-started.md) |
+| Programming a Guessing Game | 没有单独对应。它把第 3、4 章的东西串成一个小游戏，可以直接读 |
+| Common Programming Concepts | [第 3 章 — 内置类型和变量](ch03-built-in-types-and-variables.md)、[第 4 章 — 控制流](ch04-control-flow.md) |
+| Understanding Ownership | [第 7 章 — 所有权与借用](ch07-ownership-and-borrowing.md)、[第 7.2 章 — 深入探究：生命周期](ch07-2-lifetimes-deep-dive.md) |
+| Using Structs to Structure Related Data | [第 5 章 — 数据结构和集合](ch05-data-structures-and-collections.md) |
+| Enums and Pattern Matching | [第 6 章 — 枚举与模式匹配](ch06-enums-and-pattern-matching.md)、[第 6.1 章 — 穷尽匹配与空值安全](ch06-1-exhaustive-matching-and-null-safety.md) |
+| Packages, Crates, and Modules | [第 8 章 — crate 和模块](ch08-crates-and-modules.md) |
+| Common Collections | [第 5 章 — 数据结构和集合](ch05-data-structures-and-collections.md)；字符串在 [第 3 章 — 内置类型和变量](ch03-built-in-types-and-variables.md) |
+| Error Handling | [第 9 章 — 错误处理](ch09-error-handling.md)、[第 9.1 章 — crate 级别的错误类型和 Result 别名](ch09-1-crate-level-error-types-and-result-alias.md) |
+| Generic Types, Traits, and Lifetimes | [第 10 章 — trait 和泛型](ch10-traits-and-generics.md)、[第 10.1 章 — 泛型约束](ch10-1-generic-constraints.md)、[第 7.2 章 — 深入探究：生命周期](ch07-2-lifetimes-deep-dive.md) |
+| Writing Automated Tests | [第 14.1 章 — 测试](ch14-1-testing.md) |
+| An I/O Project: Building a Command Line Program | 没有对应，去读。本书里同类的项目是 [第 18 章 — 实战：做一个待办事项命令行工具](ch18-project-todo-cli.md) |
+| Functional Language Features: Iterators and Closures | [第 12 章 — 闭包和迭代器](ch12-closures-and-iterators.md) |
+| More about Cargo and Crates.io | [第 8.1 章 — 包管理：Cargo 和 npm](ch08-1-package-management-cargo-vs-npm.md)、[第 16.2 章 — Rust 工具生态](ch16-2-rust-tooling-ecosystem.md)；release profile 那一节本书没讲 |
+| Smart Pointers | 讲了一部分：[第 7.1 章 — 共享的值：Rc、RefCell 和 Arc](ch07-1-shared-values-smart-pointers.md)；其余去读 |
+| Fearless Concurrency | [第 13 章 — 并发](ch13-concurrency.md)。内容第 13 章都讲了，只是处处拿 JavaScript 来对比；第 2 阶段仍然建议读一遍 |
+| Fundamentals of Asynchronous Programming: Async, Await, Futures, and Streams | 讲了一部分：[第 13.1 章 — 异步编程：Promise 与 Future](ch13-1-promises-vs-futures.md)；stream 和那几个 trait 去读 |
+| Object Oriented Programming Features | 讲了一部分：trait 对象在 [第 10 章 — trait 和泛型](ch10-traits-and-generics.md)，把类和继承改成 trait 在 [第 15 章 — 迁移模式和案例研究](ch15-migration-patterns-and-case-studies.md) |
+| Patterns and Matching | [第 6 章 — 枚举与模式匹配](ch06-enums-and-pattern-matching.md)、[第 2.1 章 — 必备关键字参考（选读）](ch02-1-essential-keywords-reference.md)；模式的完整语法去读 |
+| Advanced Features | 讲了一部分：`unsafe` 在 [第 14 章 — 不安全的 Rust 与 WebAssembly](ch14-unsafe-rust-and-webassembly.md)，`macro_rules!` 在 [第 12.1 章 — 宏入门](ch12-1-macros-primer.md)，关联类型和新类型模式在 [第 10.1 章 — 泛型约束](ch10-1-generic-constraints.md)，类型别名在 [第 9.1 章 — crate 级别的错误类型和 Result 别名](ch09-1-crate-level-error-types-and-result-alias.md)；其余去读 |
+| Final Project: Building a Multithreaded Web Server | 没有对应，去读。本书自己的结业项目是 [第 17 章 — 综合大项目：做一个短链接服务](ch17-capstone-project.md) |
 
 ### 第 3 阶段 —— 练习：做习题（第 3–4 周）
 
@@ -58,7 +103,26 @@ $ rustlings                   # starts the exercises: the current one is re-chec
 
 如果一道题做了好几分钟还没头绪，回到本书讲这个话题的那一章再看一遍。
 
+做 Rustlings 时，还有几件事值得先知道：
+
+- 练习按话题分在 `exercises/` 下面的一个个子文件夹里。每个话题还配了一份 `README.md`，写着这个话题该先看什么资料，动手前先读它。
+- 要改的地方都做了记号：注释里写着大写的 `TODO`（“要做的事”），代码里还留着 `todo!()`（一个宏，程序运行到它就停下并报错）。在文件里搜 `todo`，让搜索不区分大小写，两种记号都能搜到。
+- 除了 `h` 和 `l`，还有两个键。在练习列表里选中一道题，按 `c` 就跳到它那里，可以暂时跳过一道，也可以回到前面再做一遍；按 `r` 把它的文件和进度重置成没做过的样子。
+- 如果它没有在你保存文件时自动重新检查（这在一些容器或虚拟机里会发生），改用 `rustlings --manual-run` 启动，之后在终端里按 `r` 手动重新运行当前的题。这个 `r` 是“重新运行”，和列表里那个 `r` 不是一回事。
+- 用 Windows 的话，Rustlings 的网站建议用 Windows Terminal（微软出的终端程序）。
+
 **Exercism**（[exercism.org/tracks/rust](https://exercism.org/tracks/rust)）是一个免费的练习题网站，上面有很多种编程语言的练习。它的 Rust 赛道（track，意思是“Rust 这一路”的练习）里，题目由小到大，每一道都是一个小项目，带着测试，你的解答必须让测试通过。你交上去的代码会被程序自动分析；还可以提交解答，请志愿者（义务帮忙的人）给你点评。从简单的题开始做，哪怕它们看起来简单得有点傻：目的是写得够多，多到不用想就能把语法写出来。
+
+**这一阶段的过关清单。**
+
+- **按 Rustlings 排好的顺序做**：它启动以后带你走的那个顺序，是给新手排的；后面的题会用到前面题里的东西。
+- **先想，再问**：每道题先自己试上几分钟。没头绪就按 `h` 看提示；提示也看不懂，就回到本书讲这个话题的那一章，读完再回来。
+- **真的卡住了，先跳过去**：按 `l` 打开练习列表，选中下一道，按 `c` 跳过去。过两天回来重做那一道，别在同一道题上耗一整天。
+- **Rustlings 做完，再去 Exercism**：从最简单的题开始，哪怕它简单得让你想笑。
+- **每道 Exercism 的题交两次**：第一次是让测试通过。交上去以后，程序马上分析你的代码，有值得说的就会给出意见；你还可以请导师（给你点评的志愿者）来看，但要排队，等上几个小时甚至几天是常事。收到意见以后照着改一遍，再交一次。
+- **挑一道题写两个版本**：一个用 `for` 循环，一个用迭代器链（[第 12 章 — 闭包和迭代器](ch12-closures-and-iterators.md)）。两个版本答案一样，你就知道自己更喜欢哪一种写法。
+
+做完的标准只有一条：看到一道题，你脑子里先冒出来的是“该定义哪几个类型”，而不是“从哪一行开始写”。
 
 ### 第 4 阶段 —— 做一个自己的项目（第 5 周起）
 
@@ -67,10 +131,21 @@ $ rustlings                   # starts the exercises: the current one is re-chec
 - 先写类型——把你的数据设计成结构体和枚举——然后让编译器把缺的东西一条一条列出来。
 - 每加一个功能，就加一个测试（第 14.1 章）。
 - 整个项目只用一个错误枚举，到处用 `?`；测试以外不写 `unwrap()`（第 9.1 章和第 16 章）。
-- 每次提交之前都运行一次 `cargo clippy`（第 16.2 章；clippy 是 Rust 自带的代码检查工具）。“提交”（commit）是让 git 记下你当前的改动。
+- 每次提交之前都运行一次 `cargo clippy`（第 16.2 章；Clippy 是 Rust 自带的代码检查工具）。“提交”（commit）是让 git 记下你当前的改动。
 - 把每一条让你吃了一惊的报错信息记下来。这张单子不会长；过一阵回头读一读，你会看到自己已经走了多远。
 
-如果项目里有一块东西单独拿出来也能用，就把它做成一个 crate，发布到 crates.io 上（第 8.1 章）。“发布”就是把你写好的包放到 crates.io 这个公开的网站上，任何人都能下载使用。放上去的代码是公开的，谁都能看，这种做法叫作开源（open source）。动手之前，先读一读 [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/)：这是一份关于怎样设计一个 crate 对外 API 的建议，也就是“别人调用你的 crate 时能用的那些函数和类型该怎么设计”。它主要由 Rust 的库团队（library team）编写。
+如果项目里有一块东西单独拿出来也能用，就把它做成一个 crate，发布到 crates.io 上（第 8.1 章）。“发布”就是把你写好的 crate 放到 crates.io 这个公开的网站上，任何人都能下载使用。放上去的代码是公开的，谁都能看，这种做法叫作开源（open source）。动手之前，先读一读 [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/)：这是一份关于怎样设计一个 crate 对外 API 的建议，也就是“别人调用你的 crate 时能用的那些函数和类型该怎么设计”。它主要由 Rust 的库团队（library team）编写。
+
+**这一阶段的过关清单。** 开工以后，按下面的顺序走：
+
+1. **先写三句话**：它从哪里读入什么（输入），写出什么（输出），哪些事它不做。第一版越窄越好；“不做”的那些可以留给下一个项目。
+2. **先写类型，再写函数的名字**：把数据写成结构体和枚举；`main` 里先写出你打算调用的那些函数的名字，函数本身先不写。然后运行 `cargo check`：编译器会把每一个还没写的函数都报出来（`E0425`，找不到这个函数）。这张报错清单，就是你的待办清单，写完一个函数划掉一个。
+3. **先打通一条最小的路**：只做“读入、处理、写出”这一条线，跑到能运行为止。其余的功能都等这一条通了再加。
+4. **每加一个功能，先加一个测试**：先写一个会失败的测试，再写让它通过的代码（[第 14.1 章 — 测试](ch14-1-testing.md)）。
+5. **每天收工前跑三条命令**：`cargo fmt`、`cargo clippy`、`cargo test`。三条都干净，再提交。
+6. **做完了，写一份 `README.md`**：怎样安装、怎样用，举两个例子。让别的人——或者三个月以后的你自己——照着它就能把程序跑起来。
+
+题目不知从哪儿挑的话，第 17 章之后的三章是现成的示范。[第 17.1 章 — 毕业项目进阶：保存到文件、删除短链和更多测试](ch17-1-capstone-next-steps.md) 把综合大项目往前推了一步；[第 18 章 — 实战：做一个待办事项命令行工具](ch18-project-todo-cli.md) 和 [第 19 章 — 实战：并发抓取网页的小爬虫](ch19-project-web-scraper.md) 各带着你从头做完一个能用的小项目。跟做一遍以后，把它们改成你自己的版本——换个存东西的地方，加一条命令，多抓一种页面——那就是你的第一个项目。
 
 ***
 
@@ -88,9 +163,20 @@ $ rustlings                   # starts the exercises: the current one is re-chec
 - **宏**：第 12.1 章展示了 `macro_rules!`。下一步是过程宏（procedural macro）：在编译期间运行、负责生成代码的小程序——派生宏（derive macro），比如 `#[derive(Serialize)]`；属性宏（attribute macro），比如 `#[tokio::main]`；还有类函数宏。它们必须放在一个单独的 crate 里，这个 crate 的类型是 `proc-macro`。从 the Book 的 *Advanced Features* 里讲宏的那一节开始。
 - **深入 `unsafe`**：第 14 章讲了 `unsafe` 允许做什么。更深一层，是它背后的规则：哪些引用可以指向同一块内存；怎样处理还没初始化的内存；怎样自己实现 `Send` 和 `Sync`；怎样调用 C 语言代码而不破坏 Rust 的保证。[The Rustonomicon](https://doc.rust-lang.org/nomicon/) 就是讲这些的书。它自己提醒读者：这本书还没写完。
 - **异步的内幕**：第 13.1 章讲过，运行时（负责催单的服务台）会轮询（poll，催单）Future（取餐小票：代表一件将来才有结果的事），每问一次就交给它一个 `Waker`（取餐呼叫铃）。再往下一层，讲的是怎样自己写一个 `Future`：`poll` 拿 `Waker` 做什么；`async fn` 背后的状态机长什么样（状态机就像一本进度记录册，记着做到第几步）；还有为什么要有 `Pin`——一个 Future 里可能存着指向自己字段的引用，所以第一次被轮询以后就不能再搬家，`Pin` 就是把它钉在原地。[async book](https://rust-lang.github.io/async-book/) 里有几章讲 `Future` 这个 trait、讲 `Waker` 怎样叫醒任务、讲 `Pin`。
-- **分配器**：每个 `Box`、`String` 和 `Vec` 的内存都来自一个全局分配器，也就是程序里负责“把内存分出去、用完收回来”的那部分。用 `#[global_allocator]` 和 `GlobalAlloc` 这个 trait，你可以把默认的那个换成别的。默认的分配器靠的是操作系统。换掉它的理由有两个：换上一个对你这个程序更合适的（要自己量一量）；或者程序要跑在一个没有操作系统的平台上。什么时候该关心这件事？性能分析工具（profiler，用来找出程序把时间花在哪里的工具）显示申请内存很费时间的时候。标准库文档里的 `std::alloc` 讲了怎么做。
+- **分配器**：每个 `Box`、`String` 和 `Vec` 的内存都来自一个全局分配器，也就是程序里负责“把内存分出去、用完收回来”的那部分。用 `#[global_allocator]` 和 `GlobalAlloc` 这个 trait，你可以把默认的那个换成别的。默认的那个具体是哪一种，标准库文档没有指定（原文是 unspecified），平时写程序用不着知道。换掉它的理由有两个：换上一个对你这个程序更合适的（要自己量一量）；或者程序要跑在一个没有操作系统的平台上。什么时候该关心这件事？性能分析工具（profiler，用来找出程序把时间花在哪里的工具）显示申请内存很费时间的时候。标准库文档里的 `std::alloc` 讲了怎么做。
 - **嵌入式 Rust 和 `no_std`**：`#![no_std]` 把标准库关掉，只剩下 `core`——既不需要操作系统、也不需要堆的那一部分。类型和所有权的规则都还在；文件、网络和线程没有了。[The Embedded Rust Book](https://doc.rust-lang.org/embedded-book/) 从模拟器开始教，所以不买硬件也能试。
 - **进阶的 trait 和类型**：the Book 的 *Advanced Features* 里有第 10.1 章没讲的部分：全限定语法（fully qualified syntax），比如 `<Article as Summary>::summarize()`，用在两个 trait 有同名方法的时候；超 trait（supertrait）；never 类型 `!`（一种永远不会有值的类型）；动态大小类型和 `Sized` 约束；还有函数指针，比如 `fn(i32) -> i32`。the Book 之外还有：常量泛型（`[T; N]`）和泛型关联类型。
+
+每一项什么时候才轮到它、第一步从哪儿迈，下面这张表说得具体一些。表里的章号是本书的章号，斜体的英文名是 the Book 里章和节的名字。
+
+| 话题 | 什么时候才轮到它 | 先读熟什么，第一步做什么 |
+|---|---|---|
+| 宏 | 同一段样板代码已经在第三个类型上重复；或者你想要一个自己的 `#[derive(...)]` | 把 [第 12.1 章 — 宏入门](ch12-1-macros-primer.md) 读熟。然后跟着 the Book 的 *Macros* 一节写出你的第一个派生宏：它带着你建两个 crate，一个放 trait，一个放宏本身，最后用 `#[derive(HelloMacro)]` 让一个结构体自己报出自己的名字 |
+| 深入 `unsafe` | 要调用 C 语言的库；或者你量过了，某个热点上标准库的检查真的拖慢了程序 | 把 [第 14 章 — 不安全的 Rust 与 WebAssembly](ch14-unsafe-rust-and-webassembly.md) 和借用的规则（[第 7 章 — 所有权与借用](ch07-ownership-and-borrowing.md)）读熟。然后读 the Book 的 *Unsafe Rust* 一节，照它说的装上 Miri。Miri 是一个官方工具：它靠运行你的程序或测试，专抓 `unsafe` 代码里违反规则的地方。它要用 nightly 工具链（每天发布一次的试验版，第 16.2 章讲过） |
+| 异步的内幕 | 你要自己写一个 `Future`，比如一个定时器；或者一个 Future 该完成，却永远不完成 | 把 [第 13.1 章 — 异步编程：Promise 与 Future](ch13-1-promises-vs-futures.md) 读熟。然后读 the Book 的 *A Closer Look at the Traits for Async*：它有三节，分别讲 `Future` 这个 trait、`Pin` 类型和 `Stream` 这个 trait。async book 正在重写，它自己的首页上写着：这本书还在进行中，缺的内容不少，已有的也比较粗糙。读的时候拿 the Book 对照 |
+| 分配器 | 量出来申请内存很费时间；或者程序要跑在没有操作系统的平台上 | 把所有权读熟（第 7 章），记住 `String`、`Vec` 的数据放在堆上。然后打开 [`std::alloc` 的文档](https://doc.rust-lang.org/std/alloc/index.html)，看 `#[global_allocator]` 那个例子：它只是给系统分配器 `System` 套了一层壳，分内存、收内存的活儿都还是交给 `System` 去做。照着敲一遍，你就知道该在哪一层动手 |
+| 嵌入式 Rust 和 `no_std` | 你手里有一块小开发板；或者你写的库想让人家也能在小设备上用 | 把 [第 14 章 — 不安全的 Rust 与 WebAssembly](ch14-unsafe-rust-and-webassembly.md) 读熟。然后从 [The Embedded Rust Book](https://doc.rust-lang.org/embedded-book/) 的 *Getting started* 读起：它先用模拟器 QEMU 跑通第一个程序，只有讲硬件的那一节才需要真设备 |
+| 进阶的 trait 和类型 | 两个 trait 的方法重名，编译器报错，说有好几个同名的方法都能用；或者你想用一个“永远不会有值”的类型，表示“这个分支不可能发生” | 把 [第 10 章 — trait 和泛型](ch10-traits-and-generics.md) 和 [第 10.1 章 — 泛型约束](ch10-1-generic-constraints.md) 读熟。然后读 the Book 的 *Advanced Traits* 里 *Disambiguating Between Identically Named Methods* 那一节，和 *Advanced Types* 里 *The Never Type That Never Returns* 那一节 |
 
 ***
 
@@ -104,6 +190,8 @@ $ rustlings                   # starts the exercises: the current one is re-chec
 > - **Rust Playground**：一个开在网页里的 Rust 编译器。打开网页就能写几行代码、运行，不用在自己电脑上装任何东西。
 
 Rust 项目组把它的文档都放在同一个网站上，域名是 `doc.rust-lang.org`。而且 `rustup` 在你电脑上装了一份离线副本：`rustup doc --book`、`rustup doc --std` 和 `rustup doc --reference` 会在浏览器里分别打开 the Book、标准库文档和 the Reference，不需要联网。
+
+同一次安装还带来了另外几本书的离线副本：`rustup doc --rust-by-example` 打开 Rust by Example，`rustup doc --nomicon` 打开 The Rustonomicon，`rustup doc --embedded-book` 打开 The Embedded Rust Book。`rustup doc --help` 列出全部能用这条命令打开的书。
 
 | 资源 | 它是什么 | 什么时候用它 |
 |---|---|---|
@@ -129,6 +217,59 @@ Rust 项目组把它的文档都放在同一个网站上，域名是 `doc.rust-l
 > 对应到程序里：字典是标准库文档；翻字典是在搜索框里输入；词条的“参见”是 trait 页面上的实现者清单；“带齐症状”就是贴出完整的报错信息。
 
 Rust 和 JavaScript 打交道的那一面，还有两本书。[Rust and WebAssembly](https://rustwasm.github.io/docs/book/) 讲怎样把两者一起用。它是一个教程，带着你做一个“生命游戏”（Game of Life），再把它发布到 npm 上——这是第 14 章之后的下一步。那个网站的页面顶部有一条横幅，写着这个网站已经不再维护；不过它的页面都还在线。[The `wasm-bindgen` Guide](https://wasm-bindgen.github.io/wasm-bindgen/) 是 `#[wasm_bindgen]` 的参考文档，也讲哪些类型能跨越 Rust 和 JavaScript 之间的边界。
+
+### 深入一点
+
+> **📖 名词解释**（这一节的词）
+> - **签名（signature）**：一个函数或方法的名字、它要哪些参数（每个是什么类型）、它交回来什么类型。合写在开头的那一行。
+> - **泛型**：带“空格”的代码模板，用的时候把具体类型填进去（第 10 章）。
+> - **关联类型**：trait 清单里留的一个“空格”，实现这个 trait 的时候才填上具体的类型（第 10.1 章）。
+> - **断言（assert）**：一句“我断定这件事成立”的检查。不成立，程序就 panic。
+
+> **💡 生活比喻**
+> 字典里每个词条的排法都一样：先标词性，再给释义；容易读错、用错的地方，印一个【注意】单独提醒；最后给一两个例句，让你看到这个词在句子里长什么样。学会读一个词条，下一页就不用再学。
+>
+> 对应到程序里：标准库文档里每个方法的页面也是固定的几块。开头一行是签名，相当于词性；接着一段说明，是释义；有危险的地方单列一节 `Panics`，是【注意】；最后是 `Examples`，是例句。
+
+“查，不要从头读”说起来容易，真打开一页，常常是一行看不懂的签名加几段英文。前面把标准库文档比作字典，这一节就学怎样读一个词条。拿 `Vec` 的 `remove` 当例子：打开 [`Vec` 的页面](https://doc.rust-lang.org/std/vec/struct.Vec.html)，在很长的方法列表里点 `remove`，页面会跳到属于它的那一段。这一段从上到下是四块。
+
+1. **签名**：`pub fn remove(&mut self, index: usize) -> T`。从左往右读。开头的 `pub fn` 说明这是一个公开的函数（`pub` 的意思，第 8 章讲过），名字是 `remove`。`&mut self` 说明它要把这个 `Vec` 借去改（第 7 章的可变引用），因为它要挪动里面的元素。`index: usize` 说明要交给它一个 `usize`，也就是一个非负整数。最后的 `-> T` 说明它交回来一个 `T`：这个 `Vec` 里装的那种类型的值本身。
+2. **说明**：第一句是“取出并返回下标处的元素，后面的元素都往左挪”。下面的 `Note:`（注意）提醒：挪元素要花时间，列表越长越慢；不需要保持顺序的话，用 `swap_remove`。这样的 `Note` 最值得读，它说的是“什么时候不该用这个方法”。
+3. **`Panics`**：只有一句，下标越界就 panic。读任何一个方法，先找这一节：它提前告诉你，什么情况下这个方法会让程序停下。
+4. **`Examples`**：例子只有短短几行，除了一行 `let` 先准备数据，用的都是 `assert_eq!(左边, 右边)`：断言左右两边相等，不相等就 panic（第 14.1 章的测试里用过它）。文档的例子几乎都这样写，没有 `fn main`，也不打印，因为发布之前它们会被当成测试，一个一个自动跑过。
+
+把这页上的话亲手试一遍，比读十遍记得牢：
+
+```rust
+// Rust —— 把文档页上的几句话亲手试一遍
+fn main() {
+    let mut queue = vec!["Ada", "Grace", "Linus"];
+    let first = queue.remove(0);          // 取出下标 0 的元素并返回；后面的元素都往前挪
+    println!("{first} {:?}", queue);      // Ada ["Grace", "Linus"]
+    println!("{:?}", queue.get(10));      // None —— get 的页面写着：越界时返回 None
+    println!("{}", queue.len());          // 2
+    // queue.remove(10);                  // ❌ 文档说“下标越界就 panic”，真会发生：removal index (is 10) should be < len (is 2)
+}
+```
+
+上面这段 Rust 代码做的事：`queue.remove(0)` 取出排在最前面的 `"Ada"`，交给变量 `first`；剩下的两个往前挪，所以打印出来的队列是 `["Grace", "Linus"]`。`queue.get(10)` 是另一个方法，它的页面写着“越界时返回 `None`”，所以这里打印出 `None`，程序没有停。最后一行注释掉了：把注释去掉再运行，程序会 panic，报错里的 `removal index (is 10)` 和 `len (is 2)`，就是文档那句“下标越界就 panic”落到这一次调用上的样子。
+
+有时签名看不懂，比如 `get` 的签名是 `pub fn get<I>(&self, index: I) -> Option<&<I as SliceIndex<[T]>>::Output>`，后面还跟着半行 `where`。其中的 `<I>` 是泛型，`::Output` 是关联类型。看不懂就先跳到它的 `Examples`：
+
+```rust
+// Rust —— get 的页面上的例子，原样抄过来
+let v = [10, 40, 30];
+assert_eq!(Some(&40), v.get(1));
+assert_eq!(Some(&[10, 40][..]), v.get(0..2));
+assert_eq!(None, v.get(3));
+assert_eq!(None, v.get(0..4));
+```
+
+例子说明了 `get` 的两种用法。交给它一个下标，比如 `v.get(1)`，它交回一个元素；交给它一个范围，比如 `v.get(0..2)`，它交回一小段。越界的时候两种用法都交回 `None`：`v.get(3)` 和 `v.get(0..4)` 都是。签名里那一长串，就是为了让同一个方法两种都能收。规律是：例子里最常见的那种用法，就是你现在要用的；剩下的，等用得上时再回头看签名。
+
+一个类型的页面再往下翻，还有几大块。**Implementations** 是它自己的全部方法。对 `Vec` 来说，旁边还会多一块 `Methods from Deref<Target = [T]>`：里面列的方法其实属于切片（第 7 章），只是 `Vec` 可以当成切片来用，所以也列在这里。**Trait Implementations** 列出它实现了哪些 trait，每个名字都是链接，点进去就是那个 trait 的页面。再往下的 Auto Trait Implementations 和 Blanket Implementations，现在可以跳过。
+
+所以查一个方法，不用读完整页，按这个顺序找：先看签名，再看 `Panics`，最后看 `Examples`。
 
 ***
 
@@ -169,13 +310,13 @@ let visits = "3";
 visits++;                                 // "3" 悄悄变成了数字 4
 if (visits) visits += 1;                  // 不是 0 的数字都算“真”
 const name = "Ada";
-console.log(name[0]);                     // "A" —— 一个 16 位的编码单元，它不一定是一个完整的字
+console.log(name[0]);                     // "A" —— 一个 16 位的码元，它不一定是一个完整的字
 const email = undefined;
 // console.log(email.toUpperCase());      // ❌ TypeError：不能读取 undefined 的属性（Cannot read properties of undefined）
 console.log(email ?? "no email");         // no email —— undefined 可能出现在任何值里
 ```
 
-上面这段 JavaScript 代码做的事：变量 `visits` 一开始是字符串 `"3"`。`visits++` 本来是“加一”，可 JavaScript 悄悄把 `"3"` 转成数字 3 再加，结果变成了数字 4。`if (visits)` 只看这个值算不算“真”：只要不是 0，就算真，于是再执行 `visits += 1`（再加一）。`name[0]` 像取数组的第 0 项那样，取出字符串的第一个编码单元，得到 `"A"`。最后，`email` 的值是 `undefined`（这里没有值）。对它调用 `toUpperCase()`（转成大写），程序当场就崩了，所以示例里把这一行注释掉了。`email ?? "no email"` 的意思是“如果 `email` 没有值，就改用 `"no email"`”，于是打印出 `no email`。
+上面这段 JavaScript 代码做的事：变量 `visits` 一开始是字符串 `"3"`。`visits++` 本来是“加一”，可 JavaScript 悄悄把 `"3"` 转成数字 3 再加，结果变成了数字 4。`if (visits)` 只看这个值算不算“真”：只要不是 0，就算真，于是再执行 `visits += 1`（再加一）。`name[0]` 像取数组的第 0 项那样，取出字符串的第一个码元（code unit，第 3 章讲过），得到 `"A"`。最后，`email` 的值是 `undefined`（这里没有值）。对它调用 `toUpperCase()`（转成大写），程序当场就崩了，所以示例里把这一行注释掉了。`email ?? "no email"` 的意思是“如果 `email` 没有值，就改用 `"no email"`”，于是打印出 `no email`。
 
 ```rust
 // Rust —— 同样这四个习惯。每个 ❌ 行都会被编译器拒绝；它下面那一行就是出路
@@ -202,6 +343,123 @@ fn main() {
 上面这段 Rust 代码做的事：`visits` 还是字符串 `"3"`，但 Rust 不会替你转换，所以 `visits + 1` 直接编译不过（`E0369`）。出路是 `visits.parse::<i32>()`：明确地说“把它解析成 `i32`”，解析不出来就 `unwrap_or(0)` 用 0 代替，然后再加 1。`if more {` 也不行，因为条件必须是 `bool`（`E0308`），要写成 `more > 0`。字符串不能用下标取（`E0277`），要用 `chars()` 一个一个取字，`.next()` 取第一个，得到 `Some('A')`。`email` 的类型是 `Option<&str>`，值是 `None`；`Option` 上没有 `to_uppercase` 这个方法（`E0599`），得先处理“可能有、可能没有”这件事——这里用 `unwrap_or("no email")` 给出没有值时的答案。
 
 运行这段 Rust 程序，会打印出 `some visits`、`Some('A')` 和 `no email`。如果你能把四个 ❌ 行都解释清楚，上面那条路线你就可以上路了。
+
+### 编译器放过的习惯：让 Clippy 来找
+
+> **📖 名词解释**（这一节的词）
+> - **Clippy**：Rust 自带的代码检查工具（linter）。它专挑写得不地道的代码，提出警告，但程序照样能编译、能运行。第 16.2 章细讲。
+> - **警告（warning）**：工具提醒你“这里写得不太好”的一行话。它不是报错：程序照样能编译、能运行。
+> - **检查（lint）**：代码检查工具手里的一条条规矩。Clippy 的每一条检查都有一个名字，比如这一节会碰到的 `clippy::unnecessary_unwrap`。
+
+上面四个习惯，编译器一个都不肯放过。麻烦的是另一类习惯：它们在 Rust 里照样能编译、照样能运行，一声不响。“先看标志，再取值”就是一个。JavaScript 程序员不想抛出异常的时候，常常让函数交回一个带着标志的对象：
+
+```js
+// JavaScript —— 一个函数交回“查到了还是没查到”；调用的人先看标志，再取值
+const SCORES = { ada: 90, grace: 85 };        // 成绩表：一个对象，左边是名字，右边是分数
+
+function lookup(name) {
+  if (name in SCORES) {                       // in：问一句“表里有没有 name 这一项”
+    return { ok: true, score: SCORES[name] }; // 查到了：交回一个带 score 的对象
+  }
+  return { ok: false, error: name + " has no score yet" };   // 没查到：交回一个带 error 的对象
+}
+
+for (const name of ["ada", "linus"]) {
+  const result = lookup(name);
+  if (result.ok) {                            // 第一步：看标志
+    console.log(result.score);                // 第二步：取值 —— 90
+  } else {
+    console.log(result.error);                // linus has no score yet
+  }
+}
+console.log(lookup("linus").score);           // 没看标志就取值：undefined
+```
+
+上面这段 JavaScript 代码做的事：`SCORES` 是一个对象，这里当成绩表用：`ada` 的分数是 90，`grace` 的分数是 85。函数 `lookup`（查找）收到一个名字 `name`，先用 `name in SCORES` 问一句“表里有没有这一项”。有，就用 `SCORES[name]` 取出分数，交回一个对象 `{ ok: true, score: … }`：`ok` 是标志，`score` 是查到的分数。没有，就交回 `{ ok: false, error: … }`，`error` 里是一句说明。下面的 `for (const name of […])` 是一个循环：它把 `"ada"` 和 `"linus"` 各交给 `name` 一次，大括号里的代码就各跑一遍。循环里先看 `result.ok`：是 `true` 才去读 `result.score`，打印出来，得到 90；是 `false` 就打印那句说明。最后一行没有看标志，直接读 `lookup("linus").score`：没查到的人根本没有分数，读到的是 `undefined`（这里没有值）。
+
+这种写法有两个漏洞。第一，没有什么拦着你不看 `ok` 就去读 `score`，就像最后一行那样。第二，“看标志”和“取值”是两步，两步之间可能隔着好几行；以后改代码，很容易把其中一步挪走，另一步留在原地。带着这个习惯来到 Rust，写出来的是这样：
+
+```rust
+// Rust —— 照着这个思路翻译过来的第一稿：能编译，也能运行
+use std::collections::HashMap;
+
+fn lookup(scores: &HashMap<&str, u32>, name: &str) -> Result<u32, String> {
+    match scores.get(name) {
+        Some(score) => Ok(*score),
+        None => Err(format!("{name} has no score yet")),
+    }
+}
+
+fn main() {
+    let scores = HashMap::from([("ada", 90), ("grace", 85)]);
+    for name in ["ada", "linus"] {
+        let result = lookup(&scores, name);
+        if result.is_ok() {                                   // 第一步：问一句“是 Ok 吗？”
+            println!("{}", result.unwrap());                  // 第二步：硬把值取出来 —— 90
+        } else {
+            println!("{}", result.unwrap_err());              // 没查到时：硬把说明取出来
+        }
+    }
+}
+```
+
+上面这段 Rust 代码做的事：成绩表这次是一个 `HashMap`（按键查值的表，第 5 章讲过）。函数 `lookup` 返回 `Result<u32, String>`（第 9 章）：查到了是 `Ok(分数)`，没查到是 `Err(一句说明)`。`scores.get(name)` 查不到时交回 `None`，所以 `match` 的两支正好把两种情况分开；`Some(score)` 这一支里的 `score` 是一个引用，`*score` 才是它指着的那个分数。`main` 里把 `"ada"` 和 `"linus"` 各查一次。`result.is_ok()` 是在问“这是 `Ok` 吗？”，回答 `true` 或 `false`。是 `Ok`，就用 `result.unwrap()` 把分数硬取出来打印；不是，就用 `result.unwrap_err()` 把那句说明硬取出来打印。运行它，先打印 `90`，再打印 `linus has no score yet`。
+
+这段代码没有 bug，可它还是老样子：`is_ok()` 和 `unwrap()` 是两步，谁也不绑着谁。要是有人把 `is_ok()` 那一步删了，程序不会悄悄交出一个 `undefined`，而是运行到 `unwrap()` 时 panic。这样好一些，可这样改过的程序还是错的，而且要等到程序跑起来才发现。编译器看不出这有什么问题，Clippy 看得出。下面是它在一个用 `cargo new scores` 新建的项目里给出的输出：把上面整个代码块连同第一行注释存进 `src/main.rs`，运行 `cargo clippy`。路径按 macOS 和 Linux 上的样子显示；Windows 上打印的是 `src\main.rs`。`…` 处省略的是随版本和机器变化的部分，第二条警告也省略了。Clippy 的措辞随版本略有不同，你看到的句子可能和这里差几个字：以你自己屏幕上的输出为准。
+
+```bash
+$ cargo clippy
+```
+
+```text
+    Checking scores v0.1.0 (…)
+warning: called `unwrap` on `result` after checking its variant with `is_ok`
+  --> src/main.rs:16:28
+   |
+15 |         if result.is_ok() {                                   // 第一步：问一句“是 Ok 吗？”
+   |         ----------------- help: try: `if let Ok(<item>) = result`
+...
+16 |             println!("{}", result.unwrap());                  // 第二步：硬把值取出来 —— 90
+   |                            ^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-…/index.html#unnecessary_unwrap
+   = note: `#[warn(clippy::unnecessary_unwrap)]` on by default
+
+…
+
+warning: `scores` (bin "scores") generated 2 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target/s in …
+```
+
+不用读完整段话，只看三处。`-->` 那一行的 `src/main.rs:16:28` 说的是第 16 行第 28 列，正是 `result.unwrap()` 的位置。开头的 `warning:` 用一句话说了毛病：先检查了是不是 `Ok`，接着又调用 `unwrap`。最要紧的是 `help: try:` 那一行，它直接给出了改法：`if let Ok(<item>) = result`。`<item>` 是个占位符，由你给取出来的值起名字。
+
+Clippy 的意思是：既然你分了“是 `Ok`”和“不是 `Ok`”两种情况，就让每种情况各自带着自己的值。它的提示里写的是 `if let`；这里两种情况都要做事，用 `match` 写出来更整齐，意思一样。照它改：
+
+```rust
+// Rust —— 照 Clippy 的建议改：一次 match，把“看情况”和“取值”并成一步
+use std::collections::HashMap;
+
+fn lookup(scores: &HashMap<&str, u32>, name: &str) -> Result<u32, String> {
+    match scores.get(name) {
+        Some(score) => Ok(*score),
+        None => Err(format!("{name} has no score yet")),
+    }
+}
+
+fn main() {
+    let scores = HashMap::from([("ada", 90), ("grace", 85)]);
+    for name in ["ada", "linus"] {
+        match lookup(&scores, name) {
+            Ok(score) => println!("{score}"),                 // 90
+            Err(message) => println!("{message}"),            // linus has no score yet
+        }
+    }
+}
+```
+
+上面这段 Rust 代码做的事：`match lookup(&scores, name)` 一句话做了两件事：看结果属于哪种情况，并且把里面的值取出来，交给那一支里的名字。走进 `Ok(score)` 这一支，手里才有 `score`；走进 `Err(message)` 这一支，手里只有 `message`，想在这里用 `score` 也用不上：编译器不认识这个名字。程序打印的还是 `90` 和 `linus has no score yet`，而 `cargo clippy` 一句话也不说了。
+
+还有一点要知道：`is_ok()` 本身没有错。只想知道成败、不需要里面的值时，比如在测试里写 `assert!(result.is_ok())`，用它正合适；Clippy 反对的只是“先用 `is_ok()` 问一遍，再用 `unwrap()` 硬取”这个组合。
 
 ***
 

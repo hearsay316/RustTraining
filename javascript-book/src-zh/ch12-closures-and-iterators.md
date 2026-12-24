@@ -18,7 +18,7 @@
 > - **`impl Trait` 和 `Box<dyn Trait>`**：两种写“会做某件事的类型”的办法。`impl Trait` 写在参数位置，表示“任何会做这件事的类型都收”；写在返回值位置，只能代表一种具体类型。`Box<dyn Trait>` 是一个信封（`Box`），里面装着“某个会做清单上的事的值”，几种不同的类型都能装。第 10 章讲过。
 > - **迭代器（iterator）**：一条传送带，每次吐出一个元素，直到没有为止。
 > - **迭代器链**：把 `map`、`filter` 这样的方法用点号一个个连起来的一串。
-> - **数组方法**：JavaScript 里 `map`、`filter`、`reduce` 这类写在数组后面的方法。每个方法都会把数组从头到尾走一遍。
+> - **数组方法**：JavaScript 里 `map`、`filter`、`reduce` 这类写在数组后面的方法。每个方法一调用就立刻执行，马上交出结果，不会拖到以后。
 > - **惰性（lazy）**：先记下要做什么，等到真正需要结果时才动手。
 > - **消费方法（consuming method）**：站在传送带末端把元素收走的方法，比如 `collect`、`sum`。它一出手，整条传送带才真正转起来。
 > - **`collect`**：把传送带上的元素收进一个容器，比如一个 `Vec`。
@@ -74,8 +74,7 @@ fn main() {
 ### 捕获变量：借用还是移动
 
 > **📖 名词解释**（这一节的词）
-> - **捕获（capture）**：闭包把它外面用到的变量记下来，留着自己用。
-> - **可变借用**：借的时候说好“我要改它”。同一时刻只能有一个人这样借。第 7 章讲过。
+> - **可变引用**：借的时候说好“我要改它”。同一时刻只能有一个人这样借。第 7 章讲过。
 > - **`mut`**：写在变量前面，表示“这个变量的值可以变”。调用一个会改东西的闭包，也算在改变量，所以存它的变量要写成 `mut`。
 > - **`Copy`**：Rust 里一类可以直接“复印”的小东西，比如数字和布尔值。第 7 章讲过。
 > - **线程（thread）**：程序里一条独立干活的流水线，可以想成一个工人。第 13 章会讲。
@@ -83,9 +82,9 @@ fn main() {
 JavaScript 的闭包可以读、也可以改它外面的变量，而且这些变量仍然和外面的代码共用。Rust 的闭包做的是同一件事，但要守第 7 章的所有权规则：只读的变量，它**借用**；要改的变量，它可变地借用；要把里面的值移走的变量，它必须**拥有**这个变量。而在闭包前面写上 `move`，就是让它把自己用到的变量全部变成自己的。
 
 > **💡 生活比喻**
-> JavaScript 的做法像大家共用一个抽屉：谁需要什么就伸手拿，用完放回去，谁也不问这东西是谁的。Rust 的做法像工具登记制：闭包要用外面的东西，要么向主人借——只看看，是借用；要涂改，是可变借用；要么干脆把东西收归己有，这就是 `move`。
+> JavaScript 的做法像大家共用一个抽屉：谁需要什么就伸手拿，用完放回去，谁也不问这东西是谁的。Rust 的做法像工具登记制：闭包要用外面的东西，要么向主人借——只看看，是借用；要涂改，是可变引用；要么干脆把东西收归己有，这就是 `move`。
 >
-> 对应到程序里：抽屉里共用的东西，是闭包外面的变量；借来用是借用，借来改是可变借用，“收归己有”是 `move` 闭包。
+> 对应到程序里：抽屉里共用的东西，是闭包外面的变量；借来用是借用，借来改是可变引用，“收归己有”是 `move` 闭包。
 
 ```js
 // JavaScript —— 闭包会读、也会改它外面的变量；什么都没有复制
@@ -102,9 +101,9 @@ console.log(count);                      // 2 —— 闭包改动了外面那个
 // Rust —— 闭包借用它用到的东西，或者用 move 把它们变成自己的
 fn main() {
     let mut count = 0;
-    let mut increment = || count += 1;          // 要改 `count`：得可变借用它，所以 `increment` 得是 mut
+    let mut increment = || count += 1;          // 要改 `count`：得可变引用它，所以 `increment` 得是 mut
     increment();
-    // println!("{count}");                     // ❌ error[E0502]: `count` is already borrowed mutably（`count` 已经被 `increment` 借去改了，这里不能再读它）
+    // println!("{count}");                     // ❌ error[E0502]: cannot borrow `count` as immutable because it is also borrowed as mutable（`count` 已经被 `increment` 借去改了，这里不能再读它）
     increment();
     println!("{count}");                        // 2 —— 没问题：`increment` 以后再也不用了
     let name = String::from("Ada");
@@ -114,9 +113,9 @@ fn main() {
 }
 ```
 
-上面这段 Rust 代码做的事：`increment` 这个闭包要给 `count` 加 1，所以它是可变地借用了 `count`。只要 `increment` 还可能被调用，这个可变借用就一直有效，所以夹在两次调用中间的那句 `println!` 被编译器拒绝了：同一时刻不能又有人借去改、又有人借来读。等 `increment` 再也不用了，`count` 就解放了，于是第二次调用之后打印出 2。接着的 `greet` 是一个 `move` 闭包，它把 `name` 收归己有；外面再想打印 `name` 就不行了。调用 `greet()` 照样打印 `hi Ada`。
+上面这段 Rust 代码做的事：`increment` 这个闭包要给 `count` 加 1，所以它是可变地借用了 `count`。只要 `increment` 还可能被调用，这个可变引用就一直有效，所以夹在两次调用中间的那句 `println!` 被编译器拒绝了：同一时刻不能又有人借去改、又有人借来读。等 `increment` 再也不用了，`count` 就解放了，于是第二次调用之后打印出 2。接着的 `greet` 是一个 `move` 闭包，它把 `name` 收归己有；外面再想打印 `name` 就不行了。调用 `greet()` 照样打印 `hi Ada`。
 
-`move` 只对那些不是 `Copy` 的值有影响，比如一个 `String`：闭包成了这个值的主人，外面的变量就不能再用它。对 `Copy` 类型，比如 `i32`，`move` 只是复制一份，外面的变量照旧能用。只要闭包要比“写它的那个地方”活得更久，就得写 `move`：把闭包从函数里返回出去（下面的 `make_adder`），或者把它交给一个线程（[第 13 章 — 并发](ch13-concurrency.md)），都属于这种情况。
+`move` 带来的变化主要在不是 `Copy` 的值上，比如一个 `String`：闭包成了这个值的主人，外面的变量就不能再用它。对 `Copy` 类型，比如 `i32`，`move` 只是复制一份，闭包记住的是写它时的那一份，外面的变量照旧能用。只要闭包要比“写它的那个地方”活得更久，就得写 `move`：把闭包从函数里返回出去（下面的 `make_adder`），或者把它交给一个线程（[第 13 章 — 并发](ch13-concurrency.md)），都属于这种情况。
 
 ### Fn、FnMut 和 FnOnce
 
@@ -145,7 +144,7 @@ fn main() {
     let mut tick = || count += 1;               // FnMut —— 它会改 `count`
     tick();
     tick();
-    // call_twice(tick);                        // ❌ error[E0525]: this closure only implements `FnMut`（这个闭包只会 FnMut，不会 Fn）
+    // call_twice(tick);                        // ❌ error[E0525]: expected a closure that implements the `Fn` trait, but this closure only implements `FnMut`（这个闭包只会 FnMut，不会 Fn）
     println!("{count}");                        // 2
     let give_away = || name;                    // FnOnce —— 它把 `name` 交出去，所以它得先拥有 `name`
     println!("{}", give_away());                // Ada
@@ -178,7 +177,7 @@ console.log(makeAdder(5)(1), makeAdder(10)(1));     // 6 11
 fn apply(f: impl Fn(i32) -> i32, x: i32) -> i32 { f(x) }
 
 fn make_adder(n: i32) -> impl Fn(i32) -> i32 {
-    // |x| x + n                    // ❌ error[E0373]: closure may outlive the current function, but it borrows `n`（闭包可能比当前函数活得久，它却只是借用了 `n`）
+    // |x| x + n                    // ❌ error[E0373]: closure may outlive the current function, but it borrows `n`, which is owned by the current function（闭包可能比当前函数活得久，它却只是借用了 `n`，而 `n` 属于当前这个函数）
     move |x| x + n                  // ✅ move：闭包有了一份自己的 `n`
 }
 
@@ -198,16 +197,57 @@ fn main() {
 - `impl Fn(i32) -> i32` 就是第 10 章的 `impl Trait`，相当于 TypeScript 里的 `(x: number) => number`；写全了是 `fn apply<F: Fn(i32) -> i32>(f: F, x: i32)`。
 - 被返回的闭包不能借用任何会随函数一起消失的东西，所以要 `move`。写成 `-> impl Fn(i32) -> i32`，函数只能返回一种具体的闭包；要装好几种，比如放进一个列表（`Vec<Box<dyn Fn(i32) -> i32>>`）或结构体的一个字段里，类型就得是 `Box<dyn Fn(i32) -> i32>`，和第 10 章一样。
 
+### 例子：每个计数器记住自己的数
+
+`make_adder` 返回的闭包只是读它记下的 `n`。还有一种也很常见的用法：返回的闭包要**改**自己记下的东西。JavaScript 里一个经典的例子是计数器：一个专门“造函数”的函数，造出来的那个函数每调用一次，交出的数就比上一次大 1。
+
+```js
+// JavaScript —— makeCounter 每被调用一次，就造出一个新的、互不相干的计数器
+function makeCounter() {
+  let count = 0;                     // 每次进到 makeCounter，都新造一个 count，从 0 开始
+  return () => { count += 1; return count; };
+}
+const a = makeCounter();
+const b = makeCounter();
+console.log(a(), a(), b());          // 1 2 1
+console.log(a(), b());               // 3 2 —— a 和 b 各数各的
+```
+
+上面这段 JavaScript 代码做的事：每调用一次 `makeCounter()`，它里面就新造一个变量 `count`（从 0 开始），然后交出一个箭头函数 `() => { count += 1; return count; }`。这个箭头函数没有参数，做的事是把 `count` 加 1，再把加完以后的 `count` 交出来（花括号体里要靠 `return` 交出结果）。`a` 和 `b` 是两次分别造出来的计数器，各记各的 `count`：`a` 被调用了三次，得到 1、2、3；`b` 被调用了两次，得到 1、2。互不干扰。
+
+```rust
+// Rust —— 返回的闭包要改自己记下的 count：它是 FnMut，拿到它的人得写 mut
+fn make_counter() -> impl FnMut() -> i32 {
+    let mut count = 0;             // 闭包要改这一份，所以它得是 mut 的
+    move || {                      // move：count 归闭包自己所有
+        count += 1;                // 改的是闭包自己的那一份
+        count
+    }
+}
+
+fn main() {
+    let mut a = make_counter();    // a 每调用一次自己就会变，所以 a 也得是 mut 的
+    let mut b = make_counter();
+    println!("{} {} {}", a(), a(), b());   // 1 2 1
+    println!("{} {}", a(), b());           // 3 2
+}
+```
+
+上面这段 Rust 代码做的事和 JavaScript 那段一样，打印的也是 `1 2 1` 和 `3 2`。和前面的 `make_adder` 比，有四处不一样，全都来自“闭包要改东西”这一件事：
+
+- 返回类型是 `impl FnMut() -> i32`，不是 `impl Fn() -> i32`：闭包会改 `count`，它实现的是 `FnMut` 这张清单。
+- `count` 要声明成 `let mut count`：闭包拿进去的那一份能不能改，看的是原来这个变量能不能改。
+- `a` 和 `b` 也要写成 `let mut`：调用一个 `FnMut` 闭包，就是在改它。
+- 还是少不了 `move`。`count` 是 `i32`，属于 `Copy` 类型，所以每次调用 `make_counter()`，`move` 都是把 0 复制一份，交给新造的闭包。两个计数器各拿一份，所以各数各的。
+
+这三个 `mut` 少写任何一个，编译器都会报错，并且在提示里告诉你该把 `mut` 加回哪一行。
+
 ***
 
 ## 迭代器对比数组方法
 
 > **📖 名词解释**（这一节的词）
-> - **迭代器（iterator）**：一条传送带，每次吐出一个元素，直到没有为止。
 > - **适配器（adapter）**：搭在迭代器这条传送带上加工元素的方法，比如 `map`、`filter`。它只记下“要做什么”，不动手。
-> - **惰性（lazy）**：先记下要做什么，等到真正需要结果时才动手。
-> - **消费方法（consuming method）**：站在传送带末端把元素收走的方法，比如 `collect`、`sum`、`count`。它一出手，整条传送带才转起来。
-> - **`collect`**：把传送带上的元素收进一个容器，比如一个 `Vec`。
 > - **回调函数（callback）**：交给一个方法、由这个方法去调用的函数，比如交给 `map` 的 `(x) => x * 2`。
 > - **生成器（generator）**：JavaScript 里一种特殊的函数，写法是 `function*`。调用它不会马上运行里面的代码，而是交出一个可以逐个“要下一个”的对象。
 
@@ -246,7 +286,7 @@ fn main() {
 
 上面这段 Rust 代码做的事：前半段和 JavaScript 那段一样，`map`、`filter`、`collect` 造出 `doubled` 和 `big`，`fold` 算出 36，打印的结果分毫不差。后半段是专门用来看“惰性”的：`loud` 是一条只写好了计划的迭代器链，每映射一项都要打印一句 `mapping …`；可它造好之后什么也没打印，反倒是后面那句 `nothing has run yet` 先出现。直到 `loud.collect()` 真正来要元素，六句 `mapping` 才一口气冒出来。
 
-`reduce` 和 `fold` 干的是同一件事——都是一个带两个参数的函数，累积值在前——但参数的顺序正好相反：`reduce(callback, start)` 是回调函数在前、起始值在后；`fold(start, closure)` 是起始值在前、闭包在后。`fold` 一定要给起始值；`reduce` 不给的话，就拿数组的第一个元素当起始值，碰上空数组则会抛出一个异常。把 `collect` 去掉，就什么也不会运行：编译器会警告说这个迭代器没有被用上。
+`reduce` 和 `fold` 干的是同一件事——交给它们的回调函数都带两个参数，累积值在前、当前元素在后——但这两个方法自己的参数顺序正好相反：`reduce(callback, start)` 是回调函数在前、起始值在后；`fold(start, closure)` 是起始值在前、闭包在后。`fold` 一定要给起始值；`reduce` 不给的话，就拿数组的第一个元素当起始值，碰上空数组则会抛出一个异常。把 `collect` 去掉，就什么也不会运行：编译器会发现这个迭代器没有被用上，报错或者警告你（见后面的“常见错误”）。
 
 ### iter()、into_iter() 和 iter_mut()
 
@@ -272,13 +312,13 @@ fn main() {
 
 上面这段 Rust 代码做的事：同一个 `Vec`，有三种办法把它变成迭代器，区别在于传送带上交出来的东西是什么。`iter()` 交出的是每个数字的引用 `&i32`：`Vec` 只是借出去，还在自己手里，所以后面还能接着用。`iter_mut()` 交出的是可以借去改的引用 `&mut i32`，循环里的 `*n *= 10` 把每一项都乘以 10，`nums` 变成了 `[10, 20, 30]`；这个写法和 `for n in &mut nums` 完全一样。`into_iter()` 交出的是数字本身 `i32`：它们一个一个从 `Vec` 里搬走了，`Vec` 就用掉了，之后再想打印 `nums`，编译器报 `E0382`。三个数的和先是 6，乘以 10 之后是 60。
 
-三种办法交回的都是一个**迭代器**：一个实现了 `Iterator` trait 的值。这张清单的核心只有一个方法，`fn next(&mut self) -> Option<Self::Item>`——交出下一个元素，到了尽头就交出 `None`。`for` 循环和下面的每一个方法，都是靠一遍遍调用 `next` 来拿元素的。
+三种办法交回的都是一个**迭代器**：一个实现了 `Iterator` trait 的值。这张清单的核心只有一个方法，`fn next(&mut self) -> Option<Self::Item>`——交出下一个元素，到了尽头就交出 `None`（`Self::Item` 的意思是“这个迭代器送出的元素的类型”）。`for` 循环和下面的每一个方法，都是靠一遍遍调用 `next` 来拿元素的。
 
 下面有三条规则，整章都成立：
 
 1. `map`、`position`、`any`、`all` 把元素本身交给闭包，而 `filter` 和 `find` 交给闭包的是元素的一个*引用*（所以才有 `*x`）。
 2. `.iter().copied()` 把每个 `&T` 变成 `T` 本身的一份复印件（只对 `Copy` 类型管用）。不写它的话，`filter` 交给闭包的就是一个 `&&i32`：`*x > 5` 是在拿一个 `&i32` 和数字比大小，编译不过（要写成 `**x > 5` 才行），而且 `collect` 造出来的也会是 `Vec<&i32>`。
-3. `collect` 和 `sum` 需要知道它们要产出哪种类型：把类型写在 `let` 上，像 `let doubled: Vec<i32>`；或者写在方法上，像 `.collect::<Vec<_>>()`。
+3. `collect` 和 `sum` 需要知道它们要产出哪种类型：把类型写在 `let` 上，像 `let doubled: Vec<i32>`；或者写在方法上，像 `.collect::<Vec<_>>()`（方法名后面的 `::<类型>` 就是在说“要产出这种类型”，`_` 表示“这一处的类型你自己推”）。
 
 另外，`for n in &nums` 就是 `iter()`；`for n in nums` 就是 `into_iter()`。
 
@@ -306,14 +346,57 @@ fn main() {
 
 上面这段 Rust 代码做的事，可以对着 JavaScript 的数组方法一个一个看：
 
-- `find` 相当于 JavaScript 的 `arr.find(f)`：把数组从头走到尾，交出第一个让回调函数给出 `true` 的元素，找不到交出 `undefined`（JavaScript 里表示“这里没有值”的特殊值）。Rust 的 `find` 交出的是 `Option`：找到了是 `Some(23)`，找不到是 `None`。
+- `find` 相当于 JavaScript 的 `arr.find(f)`：从开头往后一个一个地找，交出第一个让回调函数给出 `true` 的元素，找不到交出 `undefined`（JavaScript 里表示“这里没有值”的特殊值）。Rust 的 `find` 交出的是 `Option`：找到了是 `Some(23)`，找不到是 `None`。
 - `position` 相当于 `findIndex`：交出第一个符合条件的元素的编号（下标），这里是 4。找不到时，`findIndex` 和 `indexOf` 给 `-1`，Rust 给 `None`。（`indexOf` 是按值找下标，`findIndex` 是按条件找下标。）
 - `any` 相当于 `some`（“有没有至少一个满足条件？”），`all` 相当于 `every`（“是不是每一个都满足？”）。这个数组里有奇数，所以 `any` 是 `true`；全是正数，所以 `all` 也是 `true`。
 - `filter(…).count()` 相当于 `arr.filter(f).length`：先筛出大于 15 的元素，再数一数，是 3 个。
 - `sum` 把所有元素加起来，是 108。它和 `collect` 一样要知道产出什么类型，这次写在 `::<i32>` 里；这种写在方法名后面的 `::<类型>` 写法有个名字，叫 turbofish。
 - `fold(1, |acc, x| acc * x)` 从 1 开始，把所有元素乘起来，得到 7418880。
 
-`any` 和 `all` 对应 `some` 和 `every`，而且和它们一样，碰到第一个能决定答案的元素就停下。`sum` 负责加；`fold` 是它们里最通用的：`sum` 和 `count` 都是它的特例。
+`any` 和 `all` 也和 `some`、`every` 一样，碰到第一个能决定答案的元素就停下。`sum` 负责加；`fold` 是它们里最通用的：`sum` 和 `count` 都是它的特例。
+
+### 例子：什么时候停下，找不到时给什么
+
+上一节的代码只打印了答案。这一节在回调函数里各加一句打印，亲眼看一看两边的数组方法和迭代器什么时候停下。
+
+```js
+// JavaScript —— some 和 every 碰到能定答案的那个元素就停下；找不到时给 undefined 和 -1
+const nums = [1, 3, 5, 8, 10];
+const hasEven = nums.some((x) => { console.log(`checking ${x}`); return x % 2 === 0; });
+console.log(hasEven);                            // true —— 查到 8 就停了，10 根本没被查
+const allOdd = nums.every((x) => { console.log(`checking ${x}`); return x % 2 === 1; });
+console.log(allOdd);                             // false —— 查到 8 就停了，10 也没被查
+console.log(nums.find((x) => x > 100));          // undefined —— 没有这样的数
+console.log(nums.findIndex((x) => x > 100));     // -1 —— 没有这样的数
+try {
+  [].reduce((sum, x) => sum + x);                // 空数组，又不给起始值：抛出一个异常
+} catch (e) {
+  console.log(e instanceof TypeError, e.message);   // true Reduce of empty array with no initial value
+}
+```
+
+上面这段 JavaScript 代码做的事：`some` 问“是不是至少有一个满足？”，它从头往后一个一个地查，问每个数是不是偶数。查到 8 的时候答案已经定了，有一个偶数，它就立刻停下，所以只打印四行 `checking`，10 没被查。`every` 问“是不是每一个都满足？”，它也一样：问到 8，发现它不是奇数，答案肯定是 `false`，于是停下。
+
+接着是找不到的时候：`find` 找不到大于 100 的数，交出 `undefined`；`findIndex` 找不到，交出 `-1`。最后一段套着 `try { … } catch (e) { … }`（第 9 章讲过：`try` 里放着可能出事的代码，出了事就跳进 `catch`，出错的东西交给变量 `e`）：对空数组 `[]` 调用 `reduce`，又没给起始值，它拿不到可以当起点的东西，于是抛出一个 `TypeError`（JavaScript 里的一种错误，名字的意思是“类型错误”）。所以最后打印的是 `true`（`e instanceof TypeError` 是在问“`e` 是不是 `TypeError` 这一种错误”）和错误自带的那句话 `Reduce of empty array with no initial value`。
+
+```rust
+// Rust —— any 和 all 也会提前停下；找不到和空列表，都由 Option 和起始值来回答
+fn main() {
+    let nums = vec![1, 3, 5, 8, 10];
+    let has_even = nums.iter().any(|x| { println!("checking {x}"); x % 2 == 0 });
+    println!("{has_even}");                           // true —— 查到 8 就停了，10 根本没被查
+    let all_odd = nums.iter().all(|x| { println!("checking {x}"); x % 2 == 1 });
+    println!("{all_odd}");                            // false —— 查到 8 就停了
+    println!("{:?}", nums.iter().copied().find(|x| *x > 100));   // None —— 没有这样的数
+    println!("{:?}", nums.iter().position(|x| *x > 100));        // None —— 这里也不给 -1
+    let empty: Vec<i32> = Vec::new();
+    println!("{} {}", empty.iter().sum::<i32>(), empty.iter().fold(0, |sum, x| sum + x));   // 0 0
+}
+```
+
+上面这段 Rust 代码做的事：`any` 和 `all` 的表现和 `some`、`every` 一模一样，两边打印的 `checking`、`true`、`false` 一个字不差，也是查到 8 就停。不一样的在后面。找不到的时候，`find` 和 `position` 交出的不是 `undefined` 和 `-1`，而是一个 `Option`：找到了是 `Some(…)`，找不到是 `None`。空列表呢，不会出错：`sum` 给 0，`fold` 给你写的起始值，因为永远有一个起点。
+
+这两种“没有”的区别值得记住。在 JavaScript 里，`find` 找不到时交出的 `undefined` 和一个正常的答案长得不一样，可程序不会提醒你要先检查它；`findIndex` 交出的 `-1` 是一个普通的整数，忘了检查、直接拿它当下标，取到的是 `undefined`，同样没有任何提示。在 Rust 里，`None` 装在 `Option` 盒子里，不打开盒子就取不出数字，所以编译器会逼你先回答“找不到怎么办”。办法是第 6 章讲过的那些：`match`、`if let`，或者 `unwrap_or(默认值)`。
 
 ### 调整序列的形状
 
@@ -340,9 +423,37 @@ fn main() {
 - `chain([6, 7])` 把另一个序列接在后面，相当于 `[1, 2].concat([3, 4])`（`concat` 把两个数组拼成一个新数组）。
 - `rev()` 让传送带倒着走，交出来的元素顺序就反了，相当于 `[...nums].reverse()`（`...` 是展开运算符，先把数组复制一份，`reverse` 再把这份副本整个翻转）。因为它只是倒着走，`collect` 造出来的是一个新列表，原来的 `Vec` 一点没变。
 - `enumerate()` 给每个元素配上它的下标，交出 `(下标, 元素)` 这样的对，相当于 `arr.entries()`。类型里的 `usize` 是用来数个数、当下标的那种整数。
-- `zip(names)` 把两条传送带并排着走，每次各取一个配成一对：第一个数字配第一个名字，第二个配第二个。JavaScript 的数组没有 `zip` 方法，想做同样的事得自己写。
+- `zip(names)` 把两条传送带并排着走，每次各取一个配成一对：第一个数字配第一个名字，第二个配第二个。JavaScript 的数组没有 `zip` 方法，想做同样的事通常得自己写。
 
 `zip` 走到较短的那个序列的尽头就停：`names` 只有三个，所以只配出三对。
+
+### 筛掉不合格的结果：`filter_map`
+
+前面的链都是在已有的元素上做文章。真实的项目里还有很常见的一步是“转换”：把一段文字读成数字，有的读得成，有的读不成。这时要把两件事一起做：转得成的留下来，转不成的丢掉。
+
+```js
+// JavaScript —— map 以后再 filter：把读不成数字的那几项（NaN）丢掉
+const inputs = ["12", "7", "oops", "40"];
+const numbers = inputs.map((s) => Number.parseInt(s, 10)).filter((n) => !Number.isNaN(n));
+console.log(numbers);                            // [ 12, 7, 40 ]
+```
+
+上面这段 JavaScript 代码做的事：这是一条连写的链。`map` 先对每一项调用 `Number.parseInt(s, 10)`，它把一段文字按十进制读成整数（第二个参数 `10` 的意思就是“十进制”，`parseInt` 第 11 章讲过）：`"12"` 读成 12，`"oops"` 一个数字都没有，得到的是 `NaN`，意思是“这不是一个数”（第 1 章讲过）。接着 `filter` 把 `NaN` 丢掉：`Number.isNaN(n)` 是在问“`n` 是不是 NaN”，前面的 `!` 把答案反过来，所以留下的是“不是 NaN”的那几项，结果是 `[ 12, 7, 40 ]`。
+
+```rust
+// Rust —— filter_map：一步做完“转换，不合格的丢掉”
+fn main() {
+    let inputs = ["12", "7", "oops", "40"];
+    let numbers: Vec<i32> = inputs.iter()
+        .filter_map(|s| s.parse::<i32>().ok())   // parse 给 Result；ok() 把它变成 Option
+        .collect();
+    println!("{numbers:?}");                      // [12, 7, 40]
+}
+```
+
+上面这段 Rust 代码做的事和 JavaScript 那段一样，结果也是 `[12, 7, 40]`，可链上只用了 `filter_map` 一步。`filter_map` 把每个元素交给闭包，要闭包交出一个 `Option`：`Some(值)` 表示“留下这个值”，`None` 表示“丢掉它”。`s.parse::<i32>()`（第 11 章讲过）交出的是一个 `Result`：读得成是 `Ok(数字)`，读不成是 `Err(错误)`。接上 `.ok()`（第 9 章讲过），它就变成了 `Option`：`Ok(数字)` 变成 `Some(数字)`，`Err` 变成 `None`。于是“转换”和“筛选”一步做完，读不成的那一项悄悄丢掉了。
+
+什么时候该用它：手里的方法“可能成功、可能失败”，交出 `Option` 或 `Result`，而失败的那些你不在乎，丢掉就行。失败不能丢的时候，别写 `.ok()`：老老实实用 `for` 循环加 `match`，把每一种情况都处理到（第 9 章）。JavaScript 那段也一样是悄悄丢掉了 `"oops"`；想告诉用户“第 3 项读不出来”，两边都得换成 `for` 循环。
 
 ### 用 collect 收进 Vec、HashMap 或 String
 
@@ -371,11 +482,167 @@ fn main() {
 }
 ```
 
-上面这段 Rust 代码做的事：`collect` 像传送带末端的一个容器，你说要什么容器，它就把元素收进什么容器。第一处，`map` 把每个用户变成一对 `(编号, 名字)`，`collect` 把这些对收进一个 `HashMap`，于是 `by_id.get(&2)` 能按编号 2 查到 `"Grace"`，交出的是 `Some("Grace")`。这和 JavaScript 的 `Object.fromEntries(pairs)` 很像：它把一对对的键值收进一个普通对象。注释掉的那一行没有写出目标类型，编译器猜不出你要的是 `HashMap` 还是别的什么，报 `E0283`。第二处把类型写在了方法上：`::<Vec<_>>` 说“收进一个 `Vec`”，里面的 `_` 表示“元素是什么类型，你自己推”。第三处，传送带上的元素是一片片文字 `&str`，`collect` 把它们一个挨一个粘成一个 `String`，结果是 `rustisfun`，和 JavaScript 的 `words.join("")` 一样。
+上面这段 Rust 代码做的事：`collect` 像传送带末端的一个容器，你说要什么容器，它就把元素收进什么容器。第一处，`map` 把每个用户变成一对 `(编号, 名字)`（`u.name.as_str()` 是把名字借出来，当 `&str` 用），`collect` 把这些对收进一个 `HashMap`，于是 `by_id.get(&2)` 能按编号 2 查到 `"Grace"`，交出的是 `Some("Grace")`。这和 JavaScript 的 `Object.fromEntries(pairs)` 很像：它把一对对的键值收进一个普通对象。注释掉的那一行没有写出目标类型，编译器猜不出你要的是 `HashMap` 还是别的什么，报 `E0283`。第二处把类型写在了方法上：`::<Vec<_>>` 说“收进一个 `Vec`”，里面的 `_` 表示“元素是什么类型，你自己推”。第三处，传送带上的元素是一片片文字 `&str`，`collect` 把它们一个挨一个粘成一个 `String`，结果是 `rustisfun`，和 JavaScript 的 `words.join("")` 一样。
 
 `collect` 对任何实现了 `FromIterator` 的类型都管用：`Vec`、`HashMap`（从 `(key, value)` 对收集）、`HashSet`、`String`（从 `char` 和 `&str` 收集），还有别的。想把一片片文字用分隔符连起来，先收进一个 `Vec`，再对它调用 `join`，和 JavaScript 里一样。
 
-把一条链写成一串步骤，一行一个适配器，消费方法放在最后（第一个练习就是这么写的）。哪一步都不造列表，所以再长的链也不需要数组方法链里那些中间数组；至于在你的具体场景里是不是更快，要自己量一量。链不好读懂的时候，用 `let` 给中间结果起个名字，或者改用 `for` 循环。排序不是迭代器方法：`vec.sort_by(|a, b| b.cmp(a))` 把一个 `Vec` 从大到小排，相当于 `arr.sort((a, b) => b - a)`。
+把一条链写成一串步骤，一行一个适配器，消费方法放在最后（第一个练习就是这么写的）。哪一步都不造列表，所以再长的链也不需要数组方法链里那些中间数组；至于在你的具体场景里是不是更快，要自己量一量。链不好读懂的时候，用 `let` 给中间结果起个名字，或者改用 `for` 循环。排序不是迭代器方法：`vec.sort_by(|a, b| b.cmp(a))` 把一个 `Vec` 从大到小排，相当于 `arr.sort((a, b) => b - a)`（`cmp` 比较两个值，说明谁大谁小；写成 `b.cmp(a)`，大的就排在前面）。
+
+### 常见错误
+
+这一章的报错，多半出在两件事上：忘了迭代器是惰性的，忘了传送带上送来的可能是借用。下面两个，几乎人人都会遇到一次。
+
+**错误一：写好了 `map`，忘了接消费方法。**
+
+在 JavaScript 里，`arr.map(f)` 的结果是一个数组。照着这个印象，很容易把 Rust 写成下面这样：
+
+```rust,ignore
+// Rust —— ❌ 写好了 map，却忘了在最后接 collect
+fn main() {
+    let nums = vec![1, 2, 3];
+    let doubled: Vec<i32> = nums.iter().map(|x| x * 2);
+    println!("{doubled:?}");
+}
+```
+
+```text
+error[E0308]: mismatched types
+ --> src/main.rs:4:29
+  |
+4 |     let doubled: Vec<i32> = nums.iter().map(|x| x * 2);
+  |                  --------   ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Vec<i32>`, found `Map<Iter<'_, {integer}>, {closure@...}>`
+  |                  |
+  |                  expected due to this
+  |
+  = note: expected struct `Vec<i32>`
+             found struct `Map<std::slice::Iter<'_, {integer}>, {closure@src/main.rs:4:45: 4:48}>`
+help: consider using `.collect()` to convert the `Iterator` into a `Vec<i32>`
+  |
+4 |     let doubled: Vec<i32> = nums.iter().map(|x| x * 2).collect();
+  |                                                       ++++++++++
+```
+
+只看箭头：它指着等号右边，这句话说的是“你说过 `doubled` 是一个 `Vec<i32>`，可这里交出来的东西类型叫 `Map<…>`”。`Map` 不是列表，它是一条已经在 `map` 这一站挂好、还没转起来的传送带，也就是这一章一直在说的迭代器。适配器只记下“要做什么”，不会自己交出列表；想要列表，就得让传送带转起来，也就是在最后接上 `collect`。编译器很贴心，`help` 下面已经把改法写出来了。
+
+```rust
+// Rust —— ✅ 链的末尾接上 collect，它才变成一个 Vec
+fn main() {
+    let nums = vec![1, 2, 3];
+    let doubled: Vec<i32> = nums.iter().map(|x| x * 2).collect();
+    println!("{doubled:?}");           // [2, 4, 6]
+    println!("{nums:?}");              // [1, 2, 3] —— 原来的 Vec 没有变
+}
+```
+
+如果连 `let` 都没写，只单独写一句 `nums.iter().map(|x| x * 2);`，编译器不报错，只给一个警告：第一行是 ``unused `Map` that must be used``（你造出来的这个 `Map` 必须被用上，却没有用），下面还有一句 `iterators are lazy and do nothing unless consumed`（迭代器是惰性的，没有东西来消费它，它就什么也不做）。看到这句话，就去找链的末尾：少的就是 `collect`、`sum` 这样的消费方法。
+
+**错误二：传送带上送来的是借用，你却想要东西本身。**
+
+前面的例子传送带上多半是数字，复制一份不费什么。换成 `String` 就出问题了：
+
+```rust,ignore
+// Rust —— ❌ 从 Vec<String> 出发，却想收出一个新的 Vec<String>
+fn main() {
+    let words = vec![String::from("apple"), String::from("fig"), String::from("banana")];
+    let short: Vec<String> = words.iter().filter(|w| w.len() < 5).collect();
+    println!("{short:?}");
+}
+```
+
+```text
+error[E0277]: a value of type `Vec<String>` cannot be built from an iterator over elements of type `&String`
+    --> src/main.rs:4:67
+     |
+   4 |     let short: Vec<String> = words.iter().filter(|w| w.len() < 5).collect();
+     |                                                                   ^^^^^^^ value of type `Vec<String>` cannot be built from `std::iter::Iterator<Item=&String>`
+     |
+help: the trait `FromIterator<&String>` is not implemented for `Vec<String>`
+      but trait `FromIterator<String>` is implemented for it
+```
+
+第一行就是答案：你要造的是一个装 `String` 的 `Vec`，可传送带上的元素是 `&String`，指向那些字符串的指路牌，不是字符串本身。原因在 `iter()`：它只是把 `words` 里的东西**借**出来，`collect` 不能把借来的东西当成自己的装进新列表。改法有两种，看你还要不要用原来的 `words`：
+
+```rust
+// Rust —— ✅ 想要 String 本身：接一个 cloned()，或者改用 into_iter()
+fn main() {
+    let words = vec![String::from("apple"), String::from("fig"), String::from("banana")];
+    let short: Vec<String> = words.iter().filter(|w| w.len() < 5).cloned().collect();   // cloned：每个 String 复制一份
+    println!("{short:?} {words:?}");       // ["fig"] ["apple", "fig", "banana"] —— words 还在
+    let short: Vec<String> = words.into_iter().filter(|w| w.len() < 5).collect();        // into_iter：words 被用掉了
+    println!("{short:?}");                 // ["fig"]
+}
+```
+
+还要用 `words`，就在 `filter` 后面接 `cloned()`：它和 `.copied()` 是一对，区别是 `cloned()` 复制的是 `String` 这种不能随手复印的大东西（就是第 7 章的 `clone()`）。之后不再用 `words` 了，就直接写 `into_iter()`：元素一个一个从 `words` 里搬出来，传送带上送来的就是 `String` 本身。
+
+### 深入一点：一个元素走完全程，才轮到下一个
+
+这一章开头说：JavaScript 的数组方法整箱整箱地处理，Rust 的迭代器一个一个地传。这一节把这条流水线看仔细，再亲眼看一看它的运转。
+
+> **💡 生活比喻**
+> JavaScript 的做法像三个人各坐一个房间：第一个人把一整箱零件全部检查完，装进一个新箱子，送到第二个房间；第二个人把这箱全部加工完，再送到第三个房间，哪怕最后只要一个零件。Rust 的迭代器像三个人坐在同一条传送带旁：第一个零件被第一个人检查、交给第二个人加工、再交给第三个人，然后第二个零件才上来。第三个人说“够了”，传送带就停。
+>
+> 对应到程序里：三个人是链上的三步（`filter`、`map`、`take`），零件是元素；“整箱送过去”是数组方法造出来的中间数组，“一个一个传”是 `next()` 被一个接一个地调用。
+
+> **📖 名词解释**（这一节的词）
+> - **`next()`**：`Iterator` trait 里最核心的方法，意思是“给我下一个元素”。迭代器每被叫一次 `next`，就往前挪一格。
+> - **`inspect`**：迭代器链上的一个方法，像传送带旁边的一面小镜子：元素经过时让它看一眼。你可以在这里打印，它不改动元素。
+
+先看 JavaScript。让每个元素经过时都报个到：
+
+```js
+// JavaScript —— 数组方法一道工序一道工序地做：filter 全部看完，才轮到 map
+const nums = [1, 2, 3, 4, 5];
+const taken = nums
+  .filter((x) => { console.log(`filter sees ${x}`); return x % 2 === 0; })
+  .map((x) => { console.log(`map sees ${x}`); return x * 10; })
+  .slice(0, 1);                              // 只留第一个
+console.log(taken);                          // [ 20 ]
+// 打印的先后：先是 filter sees 1 到 filter sees 5，然后才是 map sees 2、map sees 4
+```
+
+上面这段 JavaScript 代码做的事：这是一条连写的链，方法之间用点号接起来，写成一行一步。`filter` 留下偶数，`map` 把留下的乘 10，`slice(0, 1)` 只取结果里的第一个（`slice` 是“截一段”：从开头截到下标 1，不包含下标 1）。两个回调函数里各有一句打印。注意打印的先后：先是五行 `filter sees`，1 到 5 全部看了一遍，然后才是两行 `map sees`。也就是说，`filter` 把活全部干完、交出一个新数组 `[2, 4]` 以后，`map` 才开始动手；最后 `slice` 只留下 20，另一个 40 白算了。
+
+```rust
+// Rust —— 迭代器链一个元素一个元素地走：inspect 在元素经过时看一眼，不改动它
+fn main() {
+    let nums = vec![1, 2, 3, 4, 5];
+    let taken: Vec<i32> = nums.iter().copied()
+        .inspect(|x| println!("filter sees {x}"))
+        .filter(|x| x % 2 == 0)
+        .inspect(|x| println!("map sees {x}"))
+        .map(|x| x * 10)
+        .take(1)                            // 只取第一个
+        .collect();
+    println!("{taken:?}");                  // [20]
+    // 打印的先后：filter sees 1、filter sees 2、map sees 2，最后才是 [20]
+}
+```
+
+上面这段 Rust 代码做的事：同样的三步，结果同样只有 20，过程却大不一样，正是比喻里那条传送带。`collect` 站在传送带末端喊第一声“下一个！”，这一声穿过 `take`、`map`，传到 `filter`。`filter` 向 `nums` 要来 1，一看是奇数，不要，马上再要一个：2 是偶数，放行。2 往下走，经过第二面镜子，被 `map` 变成 20，`take(1)` 收下了它，它的名额满了。`collect` 喊第二声时，`take` 直接回答“没有了”，传送带就此停住：3、4、5 从来没有上过传送带。
+
+这个差别什么时候要紧？当链条的后半段只要前面的一小部分时。JavaScript 那段白算了 40，还造出两个中间数组；Rust 这段只做该做的活，中间什么都不造。反过来说，如果链的每一步都要处理全部元素，最后也全部收下来，两种做法的工作量就差不多，这时链的用处只是写得短、读起来顺。
+
+什么时候不该用链？闭包里要“顺手做事”的时候，比如打印、改外面的变量。元素是一个一个流过所有加工站的，做事的顺序和直觉不一样：上面两段代码是同一个“程序”，打印出来的次序却不同。这种时候用 `for` 循环一步一步写清楚，更好读。调试一条看不懂的链时，`inspect` 很有用：它不改动任何东西，只让你看见元素什么时候流到了哪一站。
+
+最后揭开谜底：`for` 循环和所有的消费方法，底下做的都是同一件事，不停地调用 `next()`。
+
+```rust
+// Rust —— for 循环的真面目：一遍一遍地要“下一个”
+fn main() {
+    let nums = vec![1, 2, 3];
+    let mut belt = nums.iter();        // 调用 next 会把传送带往前挪，所以 belt 得是 mut 的
+    println!("{:?}", belt.next());     // Some(1)
+    println!("{:?}", belt.next());     // Some(2)
+    println!("{:?}", belt.next());     // Some(3)
+    println!("{:?}", belt.next());     // None —— 传送带空了
+    for n in &nums {                   // for 循环做的事和上面一样：要一个，处理一个，直到 None
+        println!("{n}");
+    }
+}
+```
+
+`belt.next()` 每次交出一个 `Option`：有元素是 `Some(元素)`，传送带空了是 `None`。`for n in &nums { … }` 就是编译器替你写好的“循环调用 `next`：拿到 `Some` 就进入花括号，拿到 `None` 就结束”。链上的每个方法也守同一套规矩：`filter` 被叫 `next` 时，去向它的上游要一个元素，检查以后决定交出去，还是再要一个；`map`、`take` 也是这样一层套一层。所以元素总是一个一个地从最上游流到最下游，这就是惰性的真正含义。
 
 ### 速查表：数组方法和迭代器
 
@@ -393,6 +660,8 @@ fn main() {
 | `arr.map((x, i) => …)` / 数组没有 `zip` | `.enumerate()` / `.zip(other)` |
 | `arr1.concat(arr2)` / `[...arr].reverse()` | `.chain(other)` / `.rev()` |
 | `arr.join("")` / `Object.fromEntries(pairs)` | `.collect::<String>()` / `.collect::<HashMap<_, _>>()` |
+
+> 📌 **另请参阅：** [第 10.1 章 — 泛型约束](ch10-1-generic-constraints.md) 讲的是关联类型，`Iterator` trait 里的 `Item` 就是一个关联类型，那里还亲手为一个类型实现了 `Iterator`；[第 13 章 — 并发](ch13-concurrency.md) 讲的是把 `move` 闭包交给线程。
 
 ---
 
@@ -448,7 +717,7 @@ fn main() {
 
 **挑战**：数一数一句话里每个词各出现了几次。
 
-1. 写 `fn word_counts(text: &str) -> HashMap<&str, i32>`，在 `text.split_whitespace()` 上用 `fold`。
+1. 写 `fn word_counts(text: &str) -> HashMap<&str, i32>`，在 `text.split_whitespace()`（它把一句话按空白切成一个个词，交出一个迭代器）上用 `fold`。
 2. 用第 5 章的 entry API 来计数：`*map.entry(word).or_insert(0) += 1`。
 3. 在 `main` 里，打印 `"the"` 出现了几次，以及一共有多少个不同的词。
 
@@ -477,6 +746,96 @@ fn main() {
 运行它，打印 `3 9`：`"the"` 出现了 3 次，一共有 9 个不同的词。
 
 **关键要点**：`fold` 收一个起始值和一个闭包，闭包交出下一轮的累积值；用 `HashMap` 当累积值、在闭包里用 `entry`，它就成了一个数词频的工具。用 `for` 循环加 entry API 也能做同样的事，而且在这里更好读；`fold` 适合的是很短的一步。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：迭代器链和循环互相改写</strong>（点击展开）</summary>
+
+**挑战**：同一件事有两种写法。先把下面这段 `for` 循环改写成一条迭代器链，再把链改写回循环。每一次的输出都要和原来一样。
+
+要改写的循环（挑出奇数，乘 3，收进一个 `Vec`）：
+
+```rust
+let nums = vec![4, 7, 2, 9, 5, 8, 11];
+let mut tripled = Vec::new();
+for n in &nums {
+    if n % 2 == 1 {
+        tripled.push(n * 3);
+    }
+}
+println!("{tripled:?}");   // [21, 27, 15, 33]
+```
+
+1. 用 `filter` 和 `map` 把它写成一条链，以 `collect` 结尾，收进一个 `Vec<i32>`。
+2. 在链上加上 `take(3)`，只留前三个：结果是 `[21, 27, 15]`。
+3. 反过来，用 `for` 循环写出 `take(3)` 的效果：收满三个就用 `break` 跳出循环（第 4 章讲过）。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+// Rust —— 同一件事的两种写法：循环和链
+fn main() {
+    let nums = vec![4, 7, 2, 9, 5, 8, 11];
+    let tripled: Vec<i32> = nums.iter().filter(|n| *n % 2 == 1).map(|n| n * 3).collect();   // 1.
+    println!("{tripled:?}");                    // [21, 27, 15, 33]
+    let first_three: Vec<i32> = nums.iter().filter(|n| *n % 2 == 1).map(|n| n * 3).take(3).collect();   // 2.
+    println!("{first_three:?}");                // [21, 27, 15]
+    let mut first_three_loop = Vec::new();      // 3.
+    for n in &nums {
+        if n % 2 == 1 {
+            first_three_loop.push(n * 3);
+            if first_three_loop.len() == 3 {
+                break;
+            }
+        }
+    }
+    println!("{first_three_loop:?}");           // [21, 27, 15]
+}
+```
+
+运行它，依次打印 `[21, 27, 15, 33]` 和两次 `[21, 27, 15]`。
+
+**关键要点**：这一章里的迭代器链都能改写成循环：`filter` 是循环里的 `if`，`map` 是循环里的一句计算，`take(n)` 是“收满 n 个就 `break`”。把循环改写成链的时候，别忘了末尾要有消费方法。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：一个存钱罐闭包</strong>（点击展开）</summary>
+
+**挑战**：照着这一章的计数器，写一个函数 `make_piggy_bank()`。它交出一个闭包，这个闭包收一个数，把它加到“到目前为止的总和”上，再交出新的总和。它像一个存钱罐：每投一次钱，告诉你里面一共有多少。
+
+1. 函数的返回类型是 `impl FnMut(i32) -> i32`：闭包会改自己记下的总和。
+2. 总和从 0 开始，只存在闭包里：写 `let mut total = 0;`，再给闭包加上 `move`。函数外面谁也碰不到它。
+3. 闭包把收到的数加到 `total` 上，然后交出 `total`。
+4. 在 `main` 里造两个存钱罐。给第一个依次投 5 和 10，给第二个投 100。三次调用的结果依次是 `5`、`15`、`100`，把它们打印在同一行。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+// Rust —— 每个存钱罐有自己的一份 total
+fn make_piggy_bank() -> impl FnMut(i32) -> i32 {
+    let mut total = 0;
+    move |amount| {
+        total += amount;
+        total
+    }
+}
+
+fn main() {
+    let mut mine = make_piggy_bank();
+    let mut yours = make_piggy_bank();
+    println!("{} {} {}", mine(5), mine(10), yours(100));   // 5 15 100
+}
+```
+
+运行它，打印 `5 15 100`。再把第 1 条里的返回类型改成 `impl Fn(i32) -> i32` 试一下：编译不过，报 `E0594`，意思是“不能在 `Fn` 闭包里给 `total` 赋值”。会改自己记下的东西的闭包不会是 `Fn`。
+
+**关键要点**：一个会改自己记下的东西的闭包是 `FnMut`。返回它时，返回类型要写 `FnMut`，调用它的人手里的变量也要写 `mut`。每次调用 `make_piggy_bank()` 都造出一份新的 `total`，所以两个存钱罐互不干扰。
 
 </details>
 </details>

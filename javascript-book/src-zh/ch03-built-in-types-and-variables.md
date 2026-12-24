@@ -66,7 +66,7 @@ fn main() {
     let mut total = 100;
     total += 50;                // 没问题：`total` 是可变的
     // tax_rate = 0.1;          // ❌ error[E0384]: cannot assign twice to immutable variable `tax_rate`（不能给不可变变量赋值两次）
-    let cart = vec!["apple"];   // Vec 是 Rust 里可以增减的数组（第 5 章讲）
+    let cart = vec!["apple"];   // Vec 是 Rust 里可以增减的列表（第 5 章讲）
     // cart.push("milk");       // ❌ error[E0596]: cannot borrow `cart` as mutable, as it is not declared as mutable（`cart` 没有声明成可变的，不能借出去改）
     println!("{} {} {}", total, tax_rate, cart.len());   // 150 0.08 1
 }
@@ -108,6 +108,51 @@ fn main() {
 
 程序的第一行声明的是一个 `const`（常量）。它不是“不能变的变量”——那只是普通的 `let`。`const` 给一个**编译时就已经算好**的值起名字，所以它必须写出类型，名字按惯例写成大写字母加下划线（`UPPER_SNAKE_CASE`），而且它的值不能是程序运行以后才算得出来的东西，比如某个函数运行的结果。举个例子：数组的长度就必须是一个 `const` 或者直接写数字，不能是一个 `let` 变量。
 
+遮蔽还有两个常见用法，下面各看一个例子。先看 JavaScript 里同一个名字出现在不同块里的写法。
+
+```js
+// JavaScript —— 里层的块里可以再声明一个同名的变量；出了块，它就消失
+let score = 95;
+{
+  let score = "ninety-five";   // 只在这个块里，score 是一段文字
+  console.log(score);          // ninety-five
+}
+console.log(score);            // 95 —— 出了块，又是外面那个整数
+
+let total = 95;                // 同一个变量，只想换个值：直接赋值
+total = total + 5;
+console.log(total);            // 100
+```
+
+上面这段 JavaScript 代码做的事：第一个例子里，里层的花括号中又声明了一个 `score`，它的值是一段文字 `"ninety-five"`。在块里打印，拿到的是这个新变量；块结束以后再打印，拿到的又是外面那个整数 `95`。第二个例子里没有新的变量，只是想让 `total` 从 95 变成 100：直接给同一个变量赋值就行。
+
+```rust
+// Rust —— 遮蔽跟着块走；同一个变量想换值要用 mut，想换类型只能遮蔽
+fn main() {
+    let score = 95;
+    {
+        let score = "ninety-five";     // 这个块里，新变量遮住了外面的 score
+        println!("{score}");           // ninety-five
+    }
+    println!("{score}");               // 95 —— 块结束，遮蔽也结束
+
+    let mut total = 95;                // 同一个变量，只换值：用 mut，直接赋值
+    total = total + 5;
+    // total = "100";                  // ❌ error[E0308]: mismatched types（可变不等于能换类型）
+    println!("{total}");               // 100
+
+    let mut draft = String::from("hello");   // 先是可变的，所以能往上写
+    draft.push_str(", world");
+    let draft = draft;                 // 遮蔽成一个不可变的新变量：从这一行起，谁都不能再改它
+    // draft.push_str("!");            // ❌ error[E0596]: cannot borrow `draft` as mutable, as it is not declared as mutable
+    println!("{draft}");               // hello, world
+}
+```
+
+上面这段 Rust 代码做的事：第一个例子和 JavaScript 一模一样。里层块里的新 `score` 把外面那个 `score` 挡住了，所以块里打印的是 `ninety-five`；块一结束，新变量就消失了，再打印又是 `95`。第二个例子里，`total` 想在同一个变量上换值，所以要加 `mut`；可是被注释掉的那一行想把它换成文字，这是 `mut` 也办不到的：**可变说的是“值能换”，不是“类型能换”**。想换类型，只能再写一个 `let`。第三个例子是 Rust 里很常见的写法：`draft` 一开始是可变的，所以能用 `push_str` 往上写字；写完以后用 `let draft = draft;` 把它遮蔽成一个不可变的新变量。从这一行起，谁都不能再改它，相当于给写好的草稿上了锁。
+
+所以记住两条。只是想让一个变量换个值，用 `mut` 加赋值；想换类型，或者想把改好的东西“锁”成不可变，用遮蔽。遮蔽出来的新变量只在自己所在的块里有效：块一结束，这个名字就又指回原来那个变量。
+
 ***
 
 ## 基本类型
@@ -142,7 +187,6 @@ JavaScript 有七种**基本类型**（primitive types）：`number`（数字）
 在 JavaScript 里，整数不会“溢出”：超过 `Number.MAX_SAFE_INTEGER`（9007199254740991，JavaScript 能安全表示的最大整数）以后，`number` 只会悄悄地丢失精度——`2 ** 53 + 1 === 2 ** 53` 的结果是 `true`，因为这两个数已经没法区分了。Rust 的整数有固定的大小，所以它有一个最大值，而且 Rust 会让你看见这件事。
 
 > **📖 名词解释**
-> - **溢出（overflow）**：一个数超出了它的类型能装下的范围，就像杯子已经满了还往里倒水。
 > - **回绕（wrap around）**：溢出以后，数字从范围的另一头重新开始，就像里程表翻回 0。
 > - **构建（build）**：把代码翻译成能运行的程序的过程。用 `cargo run` 或 `cargo build` 做出来的是**调试构建（debug build）**，平时开发用它，程序运行时会多做检查，比如发现整数溢出就让程序停下来；用 `cargo run --release` 做出来的是**发布构建（release build）**，准备发布时用它，跑得更快，但不带这些额外的检查。
 > - **panic**：Rust 对“程序崩溃”的叫法：程序打印一条消息，然后退出。
@@ -170,6 +214,35 @@ fn main() {
 
 每种整数类型都有 `wrapping_add`（故意回绕）和 `saturating_add`（到最大值就停住），所以溢出永远可以变成一个你能处理的值。普通的 `+` 在两种构建里的表现不一样。在 **调试构建**（`cargo run`、`cargo build`）里，程序会停下来，发生一次 **panic**——这是 Rust 对“程序崩溃”的叫法：打印一条消息，然后退出。这里的消息是 `attempt to add with overflow`（加法溢出）。在 **发布构建**（`cargo run --release`）里，值会悄悄地回绕到范围的另一头，程序打印 `1797783552`。人口是在循环里一点一点翻倍的，所以编译器事先看不出来；但如果编译器**能**直接看出溢出，它就拒绝编译：`let next = i32::MAX + 1;` 在你运行 `cargo build` 或 `cargo run` 时会报 `error: this arithmetic operation will overflow`（这个算术运算会溢出）；只运行 `cargo check` 不会有提示。
 
+上面那段代码只试了 `checked_add`：带检查，装不下就给出 `None`。加上前面说的 `wrapping_add` 和 `saturating_add`（`saturating` 是“吸满了”的意思，所以叫饱和），处理溢出的办法一共三种，各是一个方法，态度不一样。JavaScript 的 `number` 没有固定大小，不会溢出，所以没有这三种方法。想要同样的效果，只能自己动手。
+
+```js
+// JavaScript —— number 没有固定大小，不会溢出；想“回绕”或“到顶就停住”，得自己动手
+let listeners = 2_000_000_000;
+listeners += 500_000_000;
+console.log(listeners);                        // 2500000000 —— number 装得下：什么都没发生
+console.log(listeners | 0);                    // -1794967296 —— 位运算只按 32 位有符号整数来算：回绕了
+console.log(Math.min(2147483647, listeners));  // 2147483647 —— 想“到顶就停住”：自己写
+console.log(Number.isSafeInteger(listeners));  // true —— number 的“检查”只问会不会丢精度
+```
+
+上面这段 JavaScript 代码做的事：`listeners`（听众数）一开始是 20 亿，加上 5 亿，得到 25 亿。对 `number` 来说，这只是换一个更大的数存进去：第一行照常打印 `2500000000`，最后一行的 `Number.isSafeInteger`（问的是“这是个不会丢精度的整数吗”）也给出 `true`。中间两行是在 JavaScript 里手工模仿 Rust 的两种效果。`listeners | 0` 里的 `| 0` 是一种位运算，它逼着 JavaScript 把这个数当成 32 位的有符号整数来算，结果翻到了负数那一头。`Math.min(2147483647, listeners)` 则是自己动手，让结果最多只到 2147483647。
+
+```rust
+// Rust —— 同一个加法，三种处理溢出的办法
+fn main() {
+    let listeners = 2_000_000_000_i32;                      // 20 亿：离 i32 的上限 2147483647 不远了
+    println!("{:?}", listeners.checked_add(10));            // Some(2000000010) —— 带检查：装得下，给出结果
+    println!("{:?}", listeners.checked_add(500_000_000));   // None —— 带检查：装不下，给出 None
+    println!("{}", listeners.saturating_add(500_000_000));  // 2147483647 —— 饱和：停在最大值
+    println!("{}", listeners.wrapping_add(500_000_000));    // -1794967296 —— 回绕：从范围的另一头重新开始
+}
+```
+
+上面这段 Rust 代码做的事：`listeners` 是一个 `i32`，值是 20 亿。加 10 还装得下，所以 `checked_add(10)` 给出 `Some(2000000010)`。加 5 亿就装不下了，三种办法给出三种结果：`checked_add` 给出 `None`，把“接下来怎么办”留给你；`saturating_add` 停在最大值 `2147483647`；`wrapping_add` 翻到负数那一头，得到 `-1794967296`，正好是 JavaScript 那一行 `| 0` 算出来的数。减法和乘法也有同样的一组方法，比如 `checked_sub`、`saturating_mul`、`wrapping_sub`，只是把名字里的运算换掉了。
+
+该选哪一种？平时就用普通的 `+`：调试构建里一溢出，程序当场 panic，你马上就能发现。只有在你确实想要那种效果时才换。音量、亮度这类有上限的值，用 `saturating_…`；校验和这类本来就按固定位数循环的数，用 `wrapping_…`。想自己决定装不下时怎么办，就用 `checked_…`，它给出的 `None` 等着你处理（第 6 章讲）。
+
 ### 整数除法和小数
 
 JavaScript 只有一种 `number`，整数和小数都装在里面，所以 `/` 永远是小数除法（`7 / 2` 是 `3.5`）。Rust 的整数和小数是不同的类型，所以 `7 / 2` 的结果取决于这两个值是什么类型，而且这两种类型不会自己混在一起。`f64` 和 JavaScript 的 `number` 是同一种 IEEE 754 双精度数。
@@ -187,9 +260,40 @@ fn main() {
 }
 ```
 
-上面这段 Rust 代码做的事：两个整数相除，`7 / 2` 得到 `3`，小数部分直接没了；两个小数相除，`7.0 / 2.0` 才得到 `3.5`。整数 `1` 加小数 `1.5` 是编译不过的。`0.1 + 0.2` 并不正好等于 `0.3`——计算机存小数存的是近似值，这一点 JavaScript 也一模一样。最后两行：给负数开平方，得到的不是数，而是 `NaN`（Not a Number，“不是数”）；它有个怪脾气，连它自己都不等于（`root == root` 是 `false`）。
+上面这段 Rust 代码做的事：两个整数相除，`7 / 2` 得到 `3`，小数部分直接没了；两个小数相除，`7.0 / 2.0` 才得到 `3.5`。整数 `1` 加小数 `1.5` 是编译不过的。`0.1 + 0.2` 并不正好等于 `0.3`——计算机存小数存的是近似值，这一点 JavaScript 也一模一样。最后两行：给负数开平方，得到的不是数，而是 `NaN`（Not a Number，“不是数”）。Rust 里 `NaN` 只出现在小数里，整数类型装不下它；它还有个怪脾气，连它自己都不等于（`root == root` 是 `false`）。
 
 想把两种类型混在一起算，要先转换：`3 as f64 / 2.0` 的结果是 `1.5`。`as` 转换时会朝零的方向截断，所以 `7.9 as i32` 是 `7`。小数除以零得到的是无穷大，和 JavaScript 一样（`10.0 / 0.0` 是 `inf`）；但整数除以零不行：程序运行到那里会 panic，消息是 `attempt to divide by zero`（除以零）。第 11 章会专门讲类型转换。
+
+来看一个更接近真实项目的例子：算平均分。
+
+```js
+// JavaScript —— 只有一种 number：整数除以整数，照样得到小数
+const total = 250;
+const count = 3;
+console.log(total / count);                 // 83.33333333333333
+console.log((total / count).toFixed(2));    // 83.33 —— 保留两位小数；toFixed 给出的是一个字符串
+console.log(total % count);                 // 1 —— % 是取余数：250 除以 3 余 1
+console.log(-7 / 2, -7 % 2, Math.trunc(-7 / 2));   // -3.5 -1 -3 —— 除法照常得到小数；想扔掉小数部分，得自己调用 Math.trunc
+```
+
+上面这段 JavaScript 代码做的事：`total`（总分）是 250，`count`（人数）是 3。`total / count` 是除法，JavaScript 不分整数和小数，所以直接算出 `83.33333333333333`。`toFixed(2)` 把它按两位小数写成文字 `83.33`。`%` 是取余数：250 除以 3，商 83 余 1，所以 `total % count` 是 `1`。最后一行是负数的情况：`-7 / 2` 照常得到 `-3.5`；`-7 % 2` 是 `-1`，余数的符号跟着被除数走；`Math.trunc(-7 / 2)` 把小数部分扔掉，得到 `-3`。
+
+```rust
+// Rust —— 整数相除得到整数；想要小数，先把两边换成 f64
+fn main() {
+    let total = 250;
+    let count = 3;
+    println!("{}", total / count);                    // 83 —— 两边都是整数：小数部分直接没了
+    println!("{}", total as f64 / count as f64);      // 83.33333333333333 —— 先换成小数再除
+    println!("{:.2}", total as f64 / count as f64);   // 83.33 —— 打印时保留两位小数
+    println!("{}", total % count);                    // 1 —— % 是取余数：250 除以 3 余 1
+    println!("{} {}", -7 / 2, -7 % 2);                // -3 -1 —— 朝零的方向截断；余数的符号跟着被除数
+}
+```
+
+上面这段 Rust 代码做的事：同样的两个整数相除，`total / count` 得到的却是 `83`。两边都是 `i32`，结果也只能是 `i32`，小数部分被直接砍掉——平均分就这样悄悄地算错了。想让结果是 `f64`，得先换类型：`total as f64` 的意思是“把 `total` 这个整数值当成小数来用”，两边都换成小数，整条算式才按小数来算。`%` 也是取余数，结果和 JavaScript 一样：正数是 `1`，负数是 `-1`。`-7 / 2` 得到 `-3`，正好等于 JavaScript 的 `Math.trunc(-7 / 2)`：整数除法是朝着零的方向把小数部分砍掉，不是四舍五入。
+
+`as` 是 Rust 里转换数字类型的运算符，前面见过的 `3 as f64` 也是它（第 11 章细讲）。`i32` 换成 `f64` 不会丢东西；小数换成整数则会截断，前面说过 `7.9 as i32` 是 `7`。从 JavaScript 搬代码过来时要特别留意：凡是“整数除以整数，却想要小数”的地方——平均分、单价、百分比——都得先换成小数再除。
 
 ### 类型推断
 
@@ -240,7 +344,7 @@ JavaScript 的字符串是一串 16 位的**码元**（code unit）。排在 Uni
 > - **码元（code unit）**：字符串里固定大小的小格子。JavaScript 的每个格子是 16 位。
 > - **代理对（surrogate pair）**：一个字符太大，一个格子装不下，就用两个格子合起来装。
 > - **字节（byte）**：8 个位组成的一小格，是计算机存放文字的基本单位。
-> - **UTF-8**：一种把字符存成字节的通用办法。英文字母占 1 个字节，`é` 占 2 个，emoji 占 4 个。
+> - **UTF-8**：一种把字符存成字节的通用办法。英文字母占 1 个字节，`é` 占 2 个，大多数 emoji 占 4 个。
 
 > **💡 生活比喻**
 > 把字符串想成一条用积木拼成的带子，每块积木是一个字符，长短不一：`h` 是一块短积木，`é` 长一些，emoji 最长。想知道“第几块积木是什么”，不能像数等长的瓷砖那样直接算出位置，只能从头一块一块数过去。
@@ -273,7 +377,7 @@ fn main() {
 
 上面这段 Rust 代码做的事：`String::from("héllo")` 用一段文字造出一个 `String`。`greeting.len()` 打印 6，因为 `h`、`l`、`l`、`o` 各占 1 个字节，`é` 占 2 个；`chars().count()` 数的是字符，打印 5。`chars().nth(1)` 是“从头数到第 1 个字符”（从 0 开始数，所以是第二个），结果包在 `Some('é')` 里——因为也可能数不到那么多，所以它给出的是 `Option`。`'😀'` 用单引号写，是一个 `char`，它在字符串里占 4 个字节。最后一行被注释掉了：想用 `greeting[0]` 取第一个字符，是编译不过的。
 
-Rust 的字符串没有 `[i]` 这种写法，因为要找第 `n` 个字符，得先把字节从头走一遍：`chars().nth(n)` 做的正是这件事，`for c in text.chars()` 会挨个访问每一个字符。切片（slice，取字符串的一部分）比如 `&greeting[0..3]` 是按字节切的（这里切出来是 `"hé"`，因为 `é` 占两个字节），所以切的位置必须落在字符和字符之间，否则程序会 panic。`char` 既不是“只有一个字母的字符串”，也不是一个字节：它是一个 **Unicode 标量值**——Unicode 表里一个单独、完整的字符编号，代理对拆出来的半截不算——用单引号写，单独存放时占 4 个字节。JavaScript 没有单独的字符类型：`"A"` 是一个长度为 1 的字符串。在 Rust 里，`"A"` 是 `&str`，`'A'` 是 `char`，把其中一个放到需要另一个的地方，就是编译错误（``expected `char`, found `&str` ``）。
+Rust 的字符串没有 `[i]` 这种写法，因为要找第 `n` 个字符，得先把字节从头走一遍：`chars().nth(n)` 做的正是这件事，`for c in text.chars()` 会挨个访问每一个字符（循环：第 4 章讲）。切片（slice，取字符串的一部分）比如 `&greeting[0..3]` 是按字节切的（这里切出来是 `"hé"`，因为 `é` 占两个字节），所以切的位置必须落在字符和字符之间，否则程序会 panic。汉字也是这样：常用汉字在 UTF-8 里占 3 个字节，所以 `"你好".len()` 是 `6`，而 JavaScript 里 `"你好".length` 是 `2`。`&"你好"[0..3]` 切出的是 `"你"`；写成 `&"你好"[0..1]` 就切在了一个汉字的中间，程序会 panic，消息是 `byte index 1 is not a char boundary`，意思是“字节 1 不是字符的边界”。`char` 既不是“只有一个字母的字符串”，也不是一个字节：它是一个 **Unicode 标量值**——Unicode 表里一个单独、完整的字符编号，代理对拆出来的半截不算——用单引号写，单独存放时占 4 个字节。JavaScript 没有单独的字符类型：`"A"` 是一个长度为 1 的字符串。在 Rust 里，`"A"` 是 `&str`，`'A'` 是 `char`，把其中一个放到需要另一个的地方，就是编译错误（``expected `char`, found `&str` ``）。
 
 ### `String` 拥有文字，`&str` 只是借用
 
@@ -328,6 +432,52 @@ fn main() {
 
 `+` 会把它左边那个 `String` 的所有权**移动**（move）走：写了 `let full = basket + "!";` 以后，变量 `basket` 就不能再用了（第 7 章讲）。`format!` 只是借用它的参数，所以优先用 `format!`。
 
+### 查找、切分和替换
+
+JavaScript 的字符串带着一大堆方法。Rust 的 `String` 和 `&str` 也有，其中不少连名字都一样。拿“整理用户填写的邮箱”当例子。
+
+```js
+// JavaScript —— 处理一个邮箱地址：去空格、变小写、查找、切分、替换
+const raw = "  Ada@Example.COM  ";
+const email = raw.trim().toLowerCase();
+console.log(email.length);                        // 15
+console.log(email.startsWith("ada"));             // true
+console.log(email.includes("@"));                 // true
+console.log(email.indexOf("@"));                  // 3 —— @ 在第 3 个位置（从 0 开始数）；找不到时是 -1
+console.log(email.split("@"));                    // [ 'ada', 'example.com' ]
+console.log(email.replace("example", "school"));  // ada@school.com
+const id = 42;
+console.log(`user-${id}@${email}`, String(id));   // user-42@ada@example.com 42 —— 数字放进文字里：自动变成文字
+```
+
+上面这段 JavaScript 代码做的事：`raw` 是用户填的邮箱，两头多了空格，`@` 后面的域名（`example.com` 这一部分）还是大写的。`trim()` 去掉两头的空格，`toLowerCase()` 把字母全部变成小写，结果存进 `email`。接下来几行依次是：`length` 是字符串的长度，这里全是英文字母，所以数出来就是字母的个数，`15`；`startsWith("ada")` 问“是不是以 `ada` 开头”；`includes("@")` 问“里面有没有 `@`”；`indexOf("@")` 找出 `@` 的位置，从 0 开始数是第 3 个，找不到时它给 `-1`；`split("@")` 按 `@` 把字符串切成几段，装进一个数组；`replace` 把 `example` 换成 `school`，得到一个新字符串，`email` 自己不变。最后两行把数字 `id` 拼进文字：模板字符串和 `String(id)` 都会自动把数字变成文字。
+
+```rust
+// Rust —— 同样的几步：方法名大多一样
+fn main() {
+    let raw = "  Ada@Example.COM  ";
+    let email = raw.trim().to_lowercase();         // 两个方法都返回新的文字：raw 自己没有变
+    println!("{}", email.len());                   // 15 —— 字节数；这段文字全是英文字母，所以也就是字符数
+    println!("{}", email.starts_with("ada"));      // true
+    println!("{}", email.contains('@'));           // true —— 找一个字符：用单引号
+    println!("{:?}", email.find('@'));             // Some(3) —— 找到了：@ 从第 3 个字节开始
+    println!("{:?}", email.split('@').collect::<Vec<_>>());   // ["ada", "example.com"] —— 切开以后收进一个列表
+    println!("{}", email.replace("example", "school"));       // ada@school.com
+    let id = 42;
+    println!("user-{id}@{email} {}", id.to_string());         // user-42@ada@example.com 42 —— 数字放进文字里
+}
+```
+
+上面这段 Rust 代码做的事：同样是 `trim()` 加 `to_lowercase()`，得到一个全部小写的 `String`。后面几行和 JavaScript 一一对应：`len()`、`starts_with`、`contains`、`find`、`split`、`replace`，名字几乎相同。有两处结果长得不一样。`find('@')` 打印出来是 `Some(3)`，不是一个光秃秃的 `3`：因为可能找不到，所以它把答案装在 `Option` 里。`split('@')` 后面多了一串 `.collect::<Vec<_>>()`：Rust 的 `split` 不直接交出一个列表，而是一段一段地交出来，要用 `collect()` 收进一个 `Vec`（列表，第 5 章讲）。最后一行把数字 `id` 直接放进占位符 `{id}`（写法和 `format!` 一样），又用 `to_string()` 把它变成文字，打印 `user-42@ada@example.com 42`。
+
+记住三点，就不容易踩坑。
+
+- `find` 数的是**字节**，不是字符。这段文字全是英文字母，一个字符占一个字节，所以位置和 JavaScript 数的一样；换成带重音的字母或 emoji，两边就对不上了。
+- 这些方法都**不改动原来的文字**。`raw` 还是 `"  Ada@Example.COM  "`；`trim()` 和 `to_lowercase()` 返回的是一段新文字。能像前面 `push_str` 那样原地修改的只有 `String`，而且变量得是 `mut` 的。
+- 数字和文字之间，Rust 不会自动转换。JavaScript 里 `` `${id}` `` 和 `String(id)` 随手就把数字变成了文字；Rust 里要么把数字放进 `format!` 的占位符，要么调用 `.to_string()`。反方向——文字变成数字——要用 `parse`（本章开头遮蔽的例子里见过），而且得告诉它要变成哪一种数字：在变量上写类型（`let n: i32 = …`），或者写成 `parse::<i32>()`，读作“解析成 `i32`”。
+
+类型转换的细节放在第 11 章。这里先记住两句话就够了：数字进文字，用 `format!` 或 `to_string()`；文字进数字，用 `parse()`。
+
 ***
 
 ## 打印值
@@ -357,7 +507,7 @@ fn main() {
 }
 ```
 
-上面这段 Rust 代码做的事：`price` 是 `1.5`；`pair` 是一个元组，把 `"milk"` 和 `1.5` 捆在一起。第一行里的 `{price}` 被变量 `price` 的值替换，`{:.2}` 被后面的 `price` 替换并保留两位小数，所以打印 `Price: 1.5, or 1.50`。用 `{}` 打印 `pair` 是编译不过的；换成 `{:?}` 就可以，打印 `("milk", 1.5)`。`dbg!(price * 4.0)` 会先把它算出来的值报到标准错误，再把这个值原样交回去，交给 `println!` 打印，所以这里打印出 `6`。
+上面这段 Rust 代码做的事：`price` 是 `1.5`；`pair` 是一个元组，把 `"milk"` 和 `1.5` 捆在一起。第一行里的 `{price}` 被变量 `price` 的值替换，`{:.2}` 被后面的 `price` 替换并保留两位小数，所以打印 `Price: 1.5, or 1.50`。用 `{}` 打印 `pair` 是编译不过的；换成 `{:?}` 就可以，打印 `("milk", 1.5)`。`dbg!(price * 4.0)` 会先把它算出来的值报到标准错误，再把这个值原样返回，交给 `println!` 打印，所以这里打印出 `6`。
 
 > **💡 生活比喻**
 > `Display` 像商店打给顾客的小票，只印顾客该看的数字；`Debug` 像仓库的内部清单，连引号、小数点这些细节都写上，方便自己人核对。
@@ -398,6 +548,148 @@ fn main() {
 上面这段 Rust 代码做的事：最上面是一个块注释，里面还套了另一层块注释，两层都合法。接着是一个文档注释，它描述的是紧挨着它下面的函数 `to_fahrenheit`。这个函数把摄氏度换算成华氏度；`main` 调用它传入 `100.0`，打印出 `212`。
 
 `///` 注释是给它正下方那个东西（比如一个函数）写说明的；`//!` 则是给整个模块写说明的。在一个库 crate（crate 是一个“包”：一整个程序，或者一个给别人用的库）里，文档注释中的代码示例会被 `cargo test` 当作测试来编译和运行。`cargo doc` 会生成 HTML 网页，就像标准库的网页 https://doc.rust-lang.org/std/ 那样（第 8 章会讲）。
+
+### 常见错误
+
+这一章的报错，多半出在下面两件事上。
+
+**错误一：想改一个变量，却忘了写 `mut`。**
+
+```rust,ignore
+// Rust —— ❌ 想更新分数，可 score 没有声明成可变的
+fn main() {
+    let score = 95;
+    score += 5;
+    println!("{score}");
+}
+```
+
+```text
+error[E0384]: cannot assign twice to immutable variable `score`
+ --> src/main.rs:4:5
+  |
+3 |     let score = 95;
+  |         ----- first assignment to `score`
+4 |     score += 5;
+  |     ^^^^^^^^^^ cannot assign twice to immutable variable
+  |
+help: consider making this binding mutable
+  |
+3 |     let mut score = 95;
+  |         +++
+```
+
+不用读完整段话，只看四处。第一行是结论：``cannot assign twice to immutable variable `score` ``（不能给不可变的变量 `score` 赋值两次）。中间那条 `-----` 横线画在 `let score = 95;` 那一行的 `score` 下面，旁边写着“first assignment”，意思是“第一次赋值在这里”。`^^^^^` 指着 `score += 5;`，就是出事的那一行。最有用的是最下面的 `help`：编译器直接给出了改法——把那一行改成 `let mut score = 95;`，`+++` 就是它建议你加上的三个字符，也就是 `mut`。
+
+```rust
+// Rust —— ✅ 加上 mut，分数就能改了
+fn main() {
+    let mut score = 95;
+    score += 5;
+    println!("{score}");   // 100
+}
+```
+
+`mut` 一加，程序就打印 `100`。以后看到 `E0384`，先找箭头指着的那一行，再看 `help` 里建议的写法，基本就能改对。
+
+**错误二：把整数和小数直接放在一起算。**
+
+```rust,ignore
+// Rust —— ❌ 件数是整数，单价是小数：两种类型不能直接相乘
+fn main() {
+    let count = 3;
+    let price = 1.5;
+    let total = count * price;
+    println!("{total:.2}");
+}
+```
+
+```text
+error[E0277]: cannot multiply `{integer}` by `{float}`
+ --> src/main.rs:5:23
+  |
+5 |     let total = count * price;
+  |                       ^ no implementation for `{integer} * {float}`
+  |
+  = help: the trait `Mul<{float}>` is not implemented for `{integer}`
+  = help: the following other types implement trait `Mul<Rhs>`:
+            `&f128` implements `Mul<f128>`
+            `&f128` implements `Mul`
+            `&f16` implements `Mul<f16>`
+            `&f16` implements `Mul`
+            `&f32` implements `Mul<f32>`
+            `&f32` implements `Mul`
+            `&f64` implements `Mul<f64>`
+            `&f64` implements `Mul`
+          and 57 others
+```
+
+这段报错看起来很长，其实第一行就说完了：``cannot multiply `{integer}` by `{float}` ``（整数不能乘小数）。箭头指着两个数中间的乘号 `*`，底下那句 `no implementation` 是在说：Rust 没有“整数乘小数”这种运算。后面那一长串 `help` 列的是另一些能做乘法的类型，比如小数 `f64` 和小数 `f64` 相乘；整数和小数并不在其中，现在不用看懂。读报错的办法不变：先看第一行，再看箭头指着的代码。
+
+```rust
+// Rust —— ✅ 先把整数换成小数，再相乘
+fn main() {
+    let count = 3;
+    let price = 1.5;
+    let total = count as f64 * price;
+    println!("{total:.2}");   // 4.50
+}
+```
+
+把 `count` 换成小数以后，算式就按小数来算，打印 `4.50`。另一种改法是一开始就把 `count` 写成小数（`let count = 3.0;`）。从 JavaScript 来的人特别容易踩这个坑，因为在 JavaScript 里 `3 * 1.5` 天经地义。同样的道理，两种不同的整数（比如 `u8` 和 `i32`）也不能直接相加，要先换成同一种。
+
+还有一种报错也是类型对不上，原因却和整数、小数无关：写 `let n: i32 = "42".parse();` 会报 `E0308`（类型不匹配），因为 `parse` 返回的不是数字，而是一个 `Result`（第 9 章讲：里面要么是成功的结果，要么是失败的原因）。本章开头遮蔽的例子里的 `.unwrap()`，就是把它拆开、取出数字的那一步。
+
+### 深入一点：为什么 `0.1 + 0.2` 不等于 `0.3`
+
+> **📖 名词解释**（这一节的词）
+> - **误差（error）**：算出来的结果和正确答案之间差的那一点点。
+> - **绝对值（absolute value）**：一个数不管正负号的大小，比如 −3 的绝对值是 3。`x.abs()` 就是求绝对值。
+> - **二进制（binary）**：计算机记数的办法，只用 0 和 1 两个数字。
+
+> **💡 生活比喻**
+> 用尺子量一支铅笔。如果尺子的刻度只有整厘米，量出来的长度就只能取最靠近的那一格：7.4 厘米的铅笔，记成 7 厘米。换一把刻度更密的尺子，误差会小很多；但再密的尺子也有最小的一格，量不准的东西还是要取“最靠近的那一格”。计算机存小数用的“尺子”，刻度是一半、四分之一、八分之一……这样的二进制分数。一半（`0.5`）、四分之一（`0.25`）正好落在刻度上；十分之一（`0.1`）落不到任何一格上，只能取最靠近的那一格。
+>
+> 对应到程序里：尺子是 `f64`，和 JavaScript 的 `number` 是同一种；刻度是二进制的小数位；取最近的一格多出来的那一丁点，就是 `0.1 + 0.2` 比 `0.3` 多出来的那部分。
+
+前面说过 `0.1 + 0.2` 不等于 `0.3`。这不是 Rust 的毛病，也不是 JavaScript 的毛病，而是小数在计算机里的存法决定的。计算机用二进制记数，只能精确存下“二进制分数”，也就是分母是 2 的某次方的分数。`0.1` 是十分之一，写成二进制是 `0.0001100110011…`，后面的 `0011` 无限循环，永远写不完。`f64` 只有 64 位，只能存下开头的一段，所以存进去的其实是一个非常接近 `0.1`、却不等于 `0.1` 的数。`0.2` 也一样。两个“各差一点点”的数加起来，结果就比 `0.3` 多出了一丁点。JavaScript 的 `number` 和 Rust 的 `f64` 用的是同一套存法，所以这个毛病两种语言原样都有，Rust 也不会替你修好它。
+
+```js
+// JavaScript —— 两个常见的应对办法：比较时问“差得够不够小”，算钱改用整数
+const price = 0.1;
+const tax = 0.2;
+const sum = price + tax;
+console.log(sum, sum === 0.3);                      // 0.30000000000000004 false
+console.log(Math.abs(sum - 0.3) < Number.EPSILON);  // true —— 办法一：不问“相等吗”，问“差得够小吗”
+console.log(1.15 * 100);                            // 114.99999999999999 —— 乘以 100 也不能全靠它
+const cents = Math.round(price * 100) + Math.round(tax * 100);   // 办法二：钱按“分”记，用整数算
+console.log(cents, (cents / 100).toFixed(2));       // 30 0.30
+```
+
+上面这段 JavaScript 代码做的事：`price`（单价）是 `0.1`，`tax`（税）是 `0.2`，两个加起来却不是 `0.3`，而是 `0.30000000000000004`，所以用 `===` 比较的结果是 `false`。接着是两个应对的办法。办法一：不问“相等吗”，改问“差得够小吗”——`Math.abs(sum - 0.3)` 是两个数的差的绝对值，它小于 `Number.EPSILON`（一个极小的数），就认为相等。中间那一行还提醒你另一件事：`1.15 * 100` 也不是正好 `115`，而是 `114.99999999999999`。办法二在最后两行：先用 `Math.round(price * 100)` 把元四舍五入成分，再用整数相加，得到 `30` 分；打印的时候才换回元。
+
+```rust
+// Rust —— f64 和 number 是同一种小数：毛病一样，办法也一样
+fn main() {
+    let sum: f64 = 0.1 + 0.2;
+    println!("{}", sum == 0.3);                                 // false —— Rust 也一样不准
+    println!("{}", (sum - 0.3).abs() < f64::EPSILON);           // true —— 办法一：看差的绝对值够不够小
+    println!("{}", 1.15 * 100.0);                               // 114.99999999999999 —— 所以先 round，再换成整数
+    let price: f64 = 0.1;
+    let tax: f64 = 0.2;
+    let cents = (price * 100.0).round() as i64 + (tax * 100.0).round() as i64;   // 办法二：钱按“分”记
+    println!("{cents} {:.2}", cents as f64 / 100.0);            // 30 0.30
+    println!("{}", 0.5 + 0.25);                                 // 0.75 —— 一半加四分之一：正好落在刻度上，是准的
+}
+```
+
+上面这段 Rust 代码做的事：和 JavaScript 一模一样。`sum == 0.3` 是 `false`；换成比较差的绝对值，`(sum - 0.3).abs() < f64::EPSILON` 就是 `true`——`f64::EPSILON` 和 JavaScript 的 `Number.EPSILON` 是同一个数。`1.15 * 100.0` 同样是 `114.99999999999999`。所以换成整数之前要先调用 `.round()` 四舍五入（得到 115），再用 `as i64` 变成整数；直接截断的话，得到的会是 114。后半段是办法二：分用整数记，`10 + 20` 得到 `30`，打印时才换成元。最后一行 `0.5 + 0.25` 是准的，因为一半和四分之一都正好落在尺子的刻度上。
+
+所以有三条规矩。
+
+- 不要用 `==` 比较两个算出来的小数，改看它们的差够不够小。`f64::EPSILON` 适合比较和 1 差不多的数；数特别大或者特别小的时候，要自己挑一个合适的“够小”的标准。
+- 钱不要直接用 `f64` 存和算，按“分”记成整数，显示的时候才换成元。
+- `{:.2}`（JavaScript 的 `toFixed(2)`）只是让打印出来的结果保留两位小数，变量里的值一点没变。屏幕上显示 `0.30`，变量里存的仍然是原来那个带误差的数。
 
 > 📌 **另请参阅：** [第 4 章 — 控制流](ch04-control-flow.md) 讲怎样用普通的 `bool` 条件代替真值性；[第 7 章 — 所有权与借用](ch07-ownership-and-borrowing.md) 讲拥有和借用是怎么回事；[第 11 章 — From 和 Into trait](ch11-from-and-into-traits.md) 讲类型转换。
 
@@ -468,6 +760,116 @@ fn main() {
 ```
 
 **关键要点**：`format!` 配上 `{:<10}` 和 `{:>7.2}`，就能像 JavaScript 里的 `padEnd` 和 `padStart`（在文字末尾或开头补空格、把宽度凑够的两个函数）那样把各列对齐。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：用“分”记账</strong>（点击展开）</summary>
+
+**挑战**：一个收银程序内部一律用“分”来记账（`u32` 整数），打印时才换成“元”。这样算出来的钱，永远不会有 `0.1 + 0.2` 那样的误差。
+
+1. 写 `fn yuan(cents: u32) -> f64`：把分换成元（用 `as f64`）。
+2. 写 `fn receipt(name: &str, price: u32, quantity: u32) -> String`：返回一行小票，形如 `milk x2 = 3.00 yuan`。小计 = 单价 × 数量，先用整数算出“分”，最后才调用 `yuan` 换成元，并保留两位小数。
+3. 在 `main` 里对三样商品调用它：milk 150 分 × 2、bread 250 分 × 1、egg 30 分 × 6。再把总计也算出来打印，形如 `total = 7.30 yuan`。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+fn yuan(cents: u32) -> f64 {
+    cents as f64 / 100.0                  // 整数换成小数，再按“元”来算
+}
+
+fn receipt(name: &str, price: u32, quantity: u32) -> String {
+    let subtotal = price * quantity;      // 先用整数算出小计，单位是“分”
+    format!("{name} x{quantity} = {:.2} yuan", yuan(subtotal))
+}
+
+fn main() {
+    println!("{}", receipt("milk", 150, 2));    // milk x2 = 3.00 yuan
+    println!("{}", receipt("bread", 250, 1));   // bread x1 = 2.50 yuan
+    println!("{}", receipt("egg", 30, 6));      // egg x6 = 1.80 yuan
+    let total = 150 * 2 + 250 * 1 + 30 * 6;     // 总计，单位也是“分”
+    println!("total = {:.2} yuan", yuan(total));   // total = 7.30 yuan
+}
+```
+
+**关键要点**：把钱记成整数（分），误差就无处可藏：整数乘法不会悄悄丢掉小数。只有到最后显示时，才用 `as f64` 换成元。提醒一句，整数也会溢出：`u32` 最多装 4294967295 分，大约 4295 万元。要记更大的数目，换用 `u64`。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：整理并打码一个邮箱</strong>（点击展开）</summary>
+
+**挑战**：用户填的邮箱常常带着多余的空格，大小写也不统一。写一个函数把它整理规范，再写一个函数把 `@` 前面的用户名用星号遮住。
+
+1. 写 `fn tidy(raw: &str) -> String`：去掉两头的空格，并全部变成小写（`trim`、`to_lowercase`）。
+2. 写 `fn mask(email: &str) -> String`：保留 `@` 和后面的域名，把 `@` 前面的部分换成同样个数的 `*`。提示：`email.find('@')` 给出 `@` 的位置，装在 `Option` 里，用 `.unwrap()` 取出来；`&email[..at]` 取出 `@` 之前的那一段，`&email[at..]` 取出从 `@` 开始到末尾的那一段；`"*".repeat(n)` 给出 `n` 个星号。
+3. 在 `main` 里对 `"  Ada@Example.COM "` 先调用 `tidy`，再对结果调用 `mask`，打印两行：`ada@example.com` 和 `***@example.com`。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+fn tidy(raw: &str) -> String {
+    raw.trim().to_lowercase()             // 返回整理好的新文字；raw 自己没有变
+}
+
+fn mask(email: &str) -> String {
+    let at = email.find('@').unwrap();    // @ 从第几个字节开始；这里假设 @ 一定在（第 6 章讲找不到时怎么办）
+    let name = &email[..at];              // @ 前面的那一段
+    format!("{}{}", "*".repeat(name.len()), &email[at..])   // 用同样字节数的星号换掉它
+}
+
+fn main() {
+    let email = tidy("  Ada@Example.COM ");
+    println!("{email}");                  // ada@example.com
+    println!("{}", mask(&email));         // ***@example.com
+}
+```
+
+**关键要点**：`trim`、`to_lowercase`、`replace` 这些方法都不改原来的文字，而是返回一段新文字。`find` 把答案装在 `Option` 里，是为了逼你想一想“找不到怎么办”。这里先用 `.unwrap()` 假设 `@` 一定在，第 6 章会讲更稳妥的写法。另外，答案里的 `name.len()` 数的是字节：这个例子的用户名全是英文字母，字节数正好等于字母的个数；换成汉字，要改用 `name.chars().count()` 才数得对。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：给灰度图调亮度</strong>（点击展开）</summary>
+
+**挑战**：一张黑白图片里，每个点用一个 `u8` 记录灰度：0 是纯黑，255 是纯白。给图片调亮的时候如果直接用 `+`，调试构建里一旦超过 255，程序就 panic；发布构建里则会回绕——亮灰色加过了头，反而变成暗灰色。请用本章的方法，写出永远不出错的调色函数。
+
+1. 写 `fn brighten(gray: u8, by: u8) -> u8`：把灰度调亮 `by` 级，最亮停在 255。
+2. 写 `fn darken(gray: u8, by: u8) -> u8`：把灰度调暗 `by` 级，最暗停在 0。
+3. 写 `fn can_brighten(gray: u8, by: u8) -> bool`：判断“调亮以后会不会超过 255”。用 `checked_add`，再用 `.is_some()` 把 `Option` 变成 `bool`：结果是 `Some` 时得到 `true`，是 `None` 时得到 `false`。
+4. 在 `main` 里调用它们，依次打印出 `255 255`、`0 80`、`false true`。最后打印 `200_u8.wrapping_add(100)`，看看回绕把亮灰色变成了多少。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+fn brighten(gray: u8, by: u8) -> u8 {
+    gray.saturating_add(by)               // 最亮到 255 就停住，不会翻回黑色
+}
+
+fn darken(gray: u8, by: u8) -> u8 {
+    gray.saturating_sub(by)               // 最暗到 0 就停住
+}
+
+fn can_brighten(gray: u8, by: u8) -> bool {
+    gray.checked_add(by).is_some()        // Some 时是 true，None 时是 false
+}
+
+fn main() {
+    println!("{} {}", brighten(200, 100), brighten(200, 55));            // 255 255
+    println!("{} {}", darken(10, 20), darken(100, 20));                  // 0 80
+    println!("{} {}", can_brighten(200, 100), can_brighten(200, 55));    // false true
+    println!("{}", 200_u8.wrapping_add(100));                            // 44 —— 300 - 256：亮灰色翻成了暗灰色
+}
+```
+
+**关键要点**：平时就用普通的 `+` 和 `-`，调试构建里一溢出，程序会当场 panic 提醒你；同样的代码到了发布构建会悄悄回绕，所以有上限的值，用 `saturating_…`；想自己处理“装不下”的情况，用 `checked_…`，它把“成功还是失败”明明白白地交到你手上。
 
 </details>
 </details>

@@ -110,7 +110,7 @@ use std::cell::RefCell;
 fn main() {
     let score = RefCell::new(10);
     let read = score.borrow();           // this guard lives until the end of main
-    // let write = score.borrow_mut();   // ❌ panics: "already borrowed: BorrowMutError"
+    // let write = score.borrow_mut();   // ❌ panics: "RefCell already borrowed"
     println!("{}", read);                // 10
 }
 ```

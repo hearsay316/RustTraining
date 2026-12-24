@@ -8,7 +8,7 @@
 > - **所有权（ownership）**：在 Rust 里，每个值都有唯一的主人。谁是主人，谁说了算：只有主人能决定这个值什么时候不要了、可以扔掉。
 > - **移动（move）**：把一个值的主人换成别人。原来的主人把它交出去以后，自己就不能再用它了。
 > - **借用（borrow）**：不动所有权，只是向主人借来用一用。用完要还，东西还是主人的。
-> - **引用（reference）**：一张“指路牌”，上面写着“东西在那里”，它本身不是东西。JavaScript 的变量里装的就是这样的指路牌。
+> - **引用（reference）**：一张“指路牌”，上面写着“东西在那里”，它本身不是东西。JavaScript 里，装着对象或数组的变量，装的就是这样的指路牌。
 > - **切片（slice）**：Rust 里“只借来看一段”的东西。它不复制，直接指向一串值里连续的一小段。第 5 章讲过。
 > - **垃圾回收（garbage collection）**：JavaScript 引擎（负责运行 JavaScript 代码的程序）里的清洁工。它时不时巡一圈，发现哪个值已经没人用了，就把占的内存收回去。干这件活的程序叫垃圾回收器（garbage collector）。
 > - **`Copy`**：Rust 里一类可以直接“复印”的小东西，比如数字和布尔值（`true` / `false`）。
@@ -35,7 +35,7 @@
 const cart = ["apple", "bread"];
 const other = cart;            // 复制的是引用，不是数组本身
 other.push("milk");
-console.log(cart);              // ["apple", "bread", "milk"] —— 还是同一个数组
+console.log(cart);              // [ 'apple', 'bread', 'milk' ] —— 还是同一个数组
 
 function take(items) {
   items.push("pear");           // 调用者手里的数组也跟着变了
@@ -99,7 +99,7 @@ fn main() {
 // Rust —— 把值传给函数，就是把它移动过去
 fn take(items: Vec<String>) {
     println!("took {} items", items.len());
-}   // `items` 在这里离开作用域：这个 Vec 被释放了
+}   // `items` 在这里离开作用域：这个 Vec 被丢弃了
 
 fn main() {
     let names = vec![String::from("Ada"), String::from("Grace")];
@@ -111,7 +111,7 @@ fn main() {
 > **💡 生活比喻**
 > 把值传给一个“要把东西拿走”的函数，就像把一本书送人：书到了对方手里，对方看完可能随手处理掉。所以送出去以后，你手上就没有这本书了，想再送一次也无从送起。
 >
-> 对应到程序里：`take` 要的是 `Vec` 本身，不是借用；`items` 在 `take` 结束时离开作用域，`Vec` 被释放；于是第二次再调用 `take(names)` 就没东西可传了，编译器报 `E0382`。
+> 对应到程序里：`take` 要的是 `Vec` 本身，不是借用；`items` 在 `take` 结束时离开作用域，`Vec` 被丢弃；于是第二次再调用 `take(names)` 就没东西可传了，编译器报 `E0382`。
 
 ### 例外：`Copy` 类型
 
@@ -130,7 +130,54 @@ fn main() {
 }
 ```
 
-`String`、`Vec`、`HashMap`（第 5 章讲的按键查值的表）和你自己定义的结构体都**不是** `Copy`：它们自己在堆（heap，程序运行时才去申请的大仓库）上管着一块内存，所以赋值时会移动。经验法则：一个类型如果自己管着内存，赋值就是移动。
+`String`、`Vec`、`HashMap`（第 5 章讲的按键查值的表）和你自己定义的结构体默认都**不是** `Copy`：前三种自己在堆（heap，程序运行时才去申请的大仓库）上管着一块内存，所以赋值时会移动；你自己定义的结构体，要明确给它标上 `Copy` 才会自动复制（后面的“深入一点”会讲）。经验法则：一个类型如果自己管着内存，赋值就是移动。
+
+### 返回值和放进结构体，也是移动
+
+第 3 条规则里“从函数返回一个值”这一句值得单独看一眼：值从函数里返回，或者被放进结构体，同样是移动。
+
+```js
+// JavaScript —— 函数把一个数组交出来，之后谁拿到都能接着改
+function makeCart() {
+  const cart = ["apple", "bread"];
+  return cart;
+}
+
+const mine = makeCart();
+mine.push("milk");
+console.log(mine);             // [ 'apple', 'bread', 'milk' ]
+```
+
+上面这段 JavaScript 代码做的事：函数 `makeCart` 在里面建了一个数组，用 `return` 交出来。外面的变量 `mine` 拿到它以后往里加了一项，没有任何限制。
+
+```rust
+// Rust —— 返回值是把所有权交出来；放进结构体是把所有权交进去
+fn make_cart() -> Vec<String> {
+    let cart = vec![String::from("apple"), String::from("bread")];
+    cart                              // 没有分号：把 cart 交出去
+}
+
+struct Order {
+    items: Vec<String>,
+}
+
+fn main() {
+    let mine = make_cart();          // 所有权现在是 mine 的
+    println!("{:?}", mine);          // ["apple", "bread"]
+
+    let items = vec![String::from("milk")];
+    let order = Order { items };     // items 的所有权移进了 order
+    // println!("{:?}", items);      // ❌ error[E0382]: borrow of moved value: `items`（打印要借它，可它已经被移走了）
+    println!("{:?}", order.items);   // ["milk"]
+}
+```
+
+上面这段 Rust 代码做的事有两步。第一步，`make_cart` 的最后一行写着 `cart`、后面没有分号，意思是“把这个值交出去”；于是函数里的局部变量 `cart` 把所有权让给了调用者，`mine` 拿到了整个列表。第二步，`Order { items }` 把 `items` 移进了结构体 `order`，从此这份数据归 `order`。这里的 `Order { items }` 是 `Order { items: items }` 的简写：字段名和变量名相同的时候，可以只写一次。移走以后再直接用 `items` 就会报 `E0382`，想看列表得写 `order.items`。
+
+> **💡 生活比喻**
+> 函数返回一个值，像快递员把包裹送到你家门口：包裹交到你手上以后，快递员手里就空了，他不能“再送一次”。把东西放进结构体，像你把一件工具锁进工具箱：从此要用它，得先打开工具箱。
+>
+> 对应到程序里：`make_cart` 里的 `cart` 是快递员手里的包裹，`return`（这里是最后一行不加分号）是交货；`order` 是工具箱，`order.items` 是打开工具箱去用它。
 
 ***
 
@@ -188,7 +235,7 @@ fn main() {
 
     let first = &scores[0];       // 共享引用：只能读
     let second = &scores[1];      // 再来一个共享引用：没问题
-    // let last = &mut scores[2]; // ❌ error[E0502]: cannot borrow `scores` as mutable, because it is also borrowed as immutable
+    // let last = &mut scores[2]; // ❌ error[E0502]: cannot borrow `scores` as mutable because it is also borrowed as immutable
     println!("{first} {second}"); // 10 20 —— 两个共享引用到各自最后一次使用时结束
 
     let last = &mut scores[2];    // ✅ 现在没有别的引用借用了
@@ -236,6 +283,44 @@ fn main() {
 ```
 
 变量前面的 `let mut` 不能省：主人自己都承诺了“不改”，再把东西借给别人去写就说不通了。
+
+### 例子：交换两项
+
+把前面的东西合起来用一次：写一个函数，交换列表里的两项。这个函数需要**修改**传进来的列表，所以要借一个可变引用。
+
+```js
+// JavaScript —— 交换数组里的两项
+function swap(list, i, j) {
+  [list[i], list[j]] = [list[j], list[i]];
+}
+
+const scores = [10, 20, 30];
+swap(scores, 0, 2);
+console.log(scores);           // [30, 20, 10]
+```
+
+上面这段 JavaScript 代码做的事：`function swap(list, i, j)` 定义了一个函数，收三个参数。`[list[i], list[j]] = [list[j], list[i]]` 是“解构赋值”：右边先造出一个新数组 `[30, 10]`，再把它拆开，分别赋给左边。传进去的是 `scores` 这个数组的引用，不是一份副本，所以函数里改的就是外面那个 `scores`。
+
+```rust
+// Rust —— 函数要改列表，就借一个可变引用
+fn swap(list: &mut [i32], i: usize, j: usize) {
+    let temp = list[i];
+    list[i] = list[j];
+    list[j] = temp;
+}
+
+fn main() {
+    let mut scores = [10, 20, 30];
+    swap(&mut scores, 0, 2);
+    println!("{scores:?}");       // [30, 20, 10]
+}
+```
+
+上面这段 Rust 代码做的事：参数 `list: &mut [i32]` 是“对一个切片的可变引用”，也就是“借一串整数来改”。`let temp = list[i]` 先把第 `i` 项存起来；接着 `list[i] = list[j]` 用第 `j` 项盖住第 `i` 项；最后 `list[j] = temp` 把存着的值放进第 `j` 项。调用时写 `&mut scores`，意思是“把 `scores` 借出去让人改”；所以 `scores` 自己要先声明成 `let mut`。
+
+Rust 也能一行换好：列表自带一个 `swap(i, j)` 方法，JavaScript 那种解构赋值 `[list[i], list[j]] = [list[j], list[i]]` 在 Rust 里同样能编译。这里用临时变量 `temp` 一步一步写，是为了看清交换的过程。另外，这个函数只改已有的元素，不增不减，所以借一个切片就够了；前面的 `add_item` 要往列表里加东西，才需要借整个 `Vec`。
+
+这里一次借出的只有一个列表。如果函数要同时改两个不同的变量，可以分别借两个可变引用，它们互不妨碍——因为是两个不同的主人。
 
 ### 切片：只借一部分
 
@@ -293,7 +378,7 @@ console.log(load());   // `load` 返回以后，这个数组就成了垃圾
 
 上面这段 JavaScript 代码做的事：函数 `load` 在里面建了一个有一百万个 0 的大数组，但只把它的长度返回出来。函数一返回，数组本身就没人引用了，要等引擎的垃圾回收器来收拾。
 
-Rust 在主人离开作用域的那一刻释放值。没有需要等待的停顿，也不会不小心让什么东西一直占着内存。
+Rust 在主人离开作用域的那一刻丢弃值、释放内存。没有需要等待的停顿，也不会不小心让什么东西一直占着内存（第 7.1 章会讲一个例外：用 `Rc` 让几个值互相引用成一个环）。
 
 ```rust
 // Rust —— 主人的作用域决定了内存什么时候释放
@@ -325,7 +410,7 @@ try {
 }
 ```
 
-上面这段 JavaScript 代码做的事：`openFile(…)` 打开一个文件，交给变量 `file`。`try { … }` 里放着要用这个文件的代码，这里是读出文件的内容并打印出来。`finally { … }` 里的代码不管前面顺不顺利都一定会执行，所以把 `file.close()`（关闭文件）写在里面。只是这一行得你自己记着写，忘了就没人替你关。
+上面这段 JavaScript 代码做的事：`openFile(…)` 打开一个文件，交给变量 `file`。`openFile`、`read`、`close` 是这里假想的名字，JavaScript 并没有自带，这段代码只是示意。`try { … }` 里放着要用这个文件的代码，这里是读出文件的内容并打印出来。`finally { … }` 里的代码不管前面顺不顺利都一定会执行，所以把 `file.close()`（关闭文件）写在里面。只是这一行得你自己记着写，忘了就没人替你关。
 
 ### 读懂借用检查器的报错
 
@@ -351,7 +436,186 @@ help: consider cloning the value if the performance cost is acceptable
   |                    ++++++++
 ```
 
-不用读完整段话，只看箭头：箭头指着“移动发生在哪里”，以及“移动之后又在哪里用了它”。
+不用读完整段话，只看箭头和横线：开头的 `-->` 指着第 5 行，那是出错的地方；第 4 行 `cart` 下面的 `----` 写着 `value moved here`，告诉你值是在哪里被移走的；第 5 行 `cart` 下面的 `^^^^` 写着 `value borrowed here after move`，告诉你移动之后又在哪里用了它。
+
+### 常见错误
+
+这一章的报错几乎都来自下面两种情况。
+
+**错误一：把值交给函数以后，还想再用它。**
+
+```rust,ignore
+// Rust —— ❌ 第二次调用 `wrap` 的时候，`name` 已经不在了
+fn wrap(label: String) -> String {
+    format!("[{}]", label)
+}
+
+fn main() {
+    let name = String::from("Ada");
+    println!("{}", wrap(name));
+    println!("{}", wrap(name));
+}
+```
+
+```text
+error[E0382]: use of moved value: `name`
+ --> src/main.rs:9:25
+  |
+7 |     let name = String::from("Ada");
+  |         ---- move occurs because `name` has type `String`, which does not implement the `Copy` trait
+8 |     println!("{}", wrap(name));
+  |                         ---- value moved here
+9 |     println!("{}", wrap(name));
+  |                         ^^^^ value used here after move
+  |
+note: consider changing this parameter type in function `wrap` to borrow instead if owning the value isn't necessary
+ --> src/main.rs:2:16
+  |
+2 | fn wrap(label: String) -> String {
+  |    ----        ^^^^^^ this parameter takes ownership of the value
+  |    |
+  |    in this function
+help: consider cloning the value if the performance cost is acceptable
+  |
+8 |     println!("{}", wrap(name.clone()));
+  |                             ++++++++
+```
+
+箭头说得很清楚：第 8 行把 `name` 交给了 `wrap`（`value moved here`），第 9 行又想用它（`value used here after move`，开头的 `-->` 也指着这一行）。编译器还给了一条提示：如果函数不一定非要拥有这个值，就把参数改成借用。
+
+```rust
+// Rust —— ✅ 只读不拿：参数改成借用
+fn wrap(label: &str) -> String {
+    format!("[{}]", label)
+}
+
+fn main() {
+    let name = String::from("Ada");
+    println!("{}", wrap(&name));    // [Ada]
+    println!("{}", wrap(&name));    // [Ada] —— name 一直在
+}
+```
+
+`wrap` 只是把文字放进一对方括号里，根本不需要拥有它，所以参数从 `String` 改成 `&str`（借来的一段文字）。调用的时候写 `&name`，函数用完，`name` 还在调用者手里。
+
+**错误二：一边遍历，一边修改。**
+
+```rust,ignore
+// Rust —— ❌ 遍历列表的时候往里加东西
+fn main() {
+    let mut numbers = vec![1, 2, 3];
+    for n in &numbers {
+        if *n == 2 {
+            numbers.push(20);
+        }
+    }
+    println!("{numbers:?}");
+}
+```
+
+```text
+error[E0502]: cannot borrow `numbers` as mutable because it is also borrowed as immutable
+ --> src/main.rs:6:13
+  |
+4 |       for n in &numbers {
+  |       -        --------
+  |       |        |
+  |       |        immutable borrow occurs here
+  |  _____|        immutable borrow later used here
+  | |
+5 | |         if *n == 2 {
+6 | |             numbers.push(20);
+  | |             ^^^^^^^^^^^^^^^^ mutable borrow occurs here
+7 | |         }
+8 | |     }
+  | |_____- this for loop borrows `numbers` immutably, preventing mutation within its body
+  |
+  = help: consider using an index-based loop instead, or collecting modifications into a separate collection
+```
+
+`for n in &numbers` 在整个循环期间都借着列表来读；循环体里的 `push` 又要借它去改——两个借用撞在了一起。编译器最后那行 `help` 给了两条路：改用按下标的循环，或者先把要加的东西记在另一个列表里。这里用后一种，循环结束以后再加：
+
+```rust
+// Rust —— ✅ 先记下来，遍历结束以后再加
+fn main() {
+    let mut numbers = vec![1, 2, 3];
+    let mut extra = Vec::new();         // 先把要加的记在另一个列表里
+    for n in &numbers {
+        if *n == 2 {
+            extra.push(20);
+        }
+    }
+    numbers.extend(extra);              // 遍历结束了，现在可以改了
+    println!("{numbers:?}");            // [1, 2, 3, 20]
+}
+```
+
+### 深入一点：被移走一半的结构体，`Copy` 和 `Clone`
+
+前面说的移动，都是把一个值整个交给别人。对结构体来说，移动也可以只发生在一个字段上。
+
+```rust
+// Rust —— 只移走结构体的一个字段
+struct User {
+    name: String,
+    email: Option<String>,
+}
+
+fn main() {
+    let user = User {
+        name: String::from("Ada"),
+        email: Some(String::from("ada@example.com")),
+    };
+    let name = user.name;                   // 只把 name 这个字段移出来
+    // println!("{}", user.name);           // ❌ error[E0382]: borrow of moved value: `user.name`
+    println!("{name} {:?}", user.email);    // Ada Some("ada@example.com")
+}
+```
+
+`let name = user.name` 把 `name` 字段里的 `String` 移到了新变量里。之后再用 `user.name`，编译器就报 `E0382`：这个值已经被移走了。可是 `email` 字段没有被移走，照常可以使用——编译器是按字段来记账的。不过 `user` 少了一个字段，不能再当成一个整体来用：把它整个交给别的变量或函数，编译器同样报 `E0382`，意思是“用了一个被移走了一部分的值”（`use of partially moved value`）。第 5 章讲更新语法时说过，字段被移走以后“不能再把一个基底变量当成整体来用”，说的就是这件事。
+
+> **💡 生活比喻**
+> 一个结构体像第 5 章说的那张登记表，分成几个格子，每格记一样东西。“移动”可以只拿走其中一格里的东西——比如把“名字”那一格里的东西取出来送人。这一格从此就是空的，再去读它就什么也没有；但别的格子没动过，照读不误。只是这张表缺了一格，不能再整张交给别人。
+>
+> 对应到程序里：登记表是 `user`，格子是字段；取走一格是 `let name = user.name`；“这一格空了”就是报错 `E0382`；别的格子是 `user.email`；“整张交不出去”就是 `user` 不能再被当成整体使用。
+
+还有一条相关的规矩：一个类型实现了 `Drop`（本章前面讲过）以后，就不能再从它里面单独移走字段了。运行 `drop` 的时候，里面的每个字段都必须还在，所以编译器会直接拦下，报 `E0509`。
+
+再来看 `Copy` 和 `Clone` 的区别。`String` 这样的类型赋值时会移动，因为它管着一块内存；可有些小结构体明明也很简单，为什么也会移动？因为“赋值时自动复制”这件事，要类型自己声明 `Copy`。
+
+```rust
+// Rust —— 没有 Copy 的结构体，赋值就是移动；想要副本得自己叫 clone()
+#[derive(Clone)]
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+fn main() {
+    let a = Point { x: 1, y: 2 };
+    let b = a;                   // Point 不是 Copy：a 被移走了
+    // println!("{}", a.x);      // ❌ error[E0382]: borrow of moved value: `a`
+    let c = b.clone();           // Clone：你叫了才复制
+    println!("{} {} {} {}", b.x, b.y, c.x, c.y); // 1 2 1 2 —— c 和 b 一模一样
+}
+```
+
+```rust
+// Rust —— 加上 Copy 以后，赋值变成复制
+#[derive(Clone, Copy)]
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+fn main() {
+    let a = Point { x: 1, y: 2 };
+    let b = a;                     // Point 是 Copy：复制了一份，a 还在
+    println!("{} {} {} {}", a.x, a.y, b.x, b.y); // 1 2 1 2 —— a 和 b 各有一份
+}
+```
+
+`Clone` 是“你叫 `clone()` 的时候替你复制一份”，复制可能很费工夫（比如复制整个 `Vec`）；`Copy` 是“这个类型小得可以随手复印，赋值时自动复印”。一个结构体要每个字段都是 `Copy` 类型，才能标上 `Copy`（标的时候要连 `Clone` 一起标）。编译器会检查：字段里有 `String`、`Vec` 这类管内存的类型，就不能标成 `Copy`。
 
 ### 速查表：JavaScript 和 Rust 里的所有权
 
@@ -440,6 +704,8 @@ fn main() {
 }
 ```
 
+参考答案里的 `words.iter().map(|w| w.len()).sum()` 用的是迭代器（第 12 章会细讲）。它做的事就是题目第 1 条说的：对每个单词调用 `len()`，再把长度加起来。现在照着本章 `total_length` 的写法，用一个 `for` 循环把长度加到一个变量里，结果完全一样。
+
 **关键要点**：`&[String]` 既能接收一个 `Vec<String>`（写成 `&words`），也能接收一个空列表（写成 `&[]`）；函数从来不拿走所有权，所以数据一直留在调用者手里。
 
 </details>
@@ -484,6 +750,127 @@ fn main() {
 ```
 
 **关键要点**：方法签名里的 `&self`、`&mut self` 和不带 `&` 的 `self`，是处理“这个方法作用在谁身上”的三种方式：借着读、借着写，或者直接拿走。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：一个播放列表的三种方法</strong>（点击展开）</summary>
+
+**挑战**：给一个播放列表结构体配上方法，体会 `self`、`&self`、`&mut self` 的区别。
+
+给定这个结构体：
+
+```rust
+struct Playlist {
+    songs: Vec<String>,
+}
+```
+
+1. 写关联函数 `Playlist::new()`，返回一个空的播放列表。
+2. 写方法 `count(&self) -> usize`，返回歌的数量。
+3. 写方法 `add(&mut self, song: &str)`，往末尾加一首歌。
+4. 在 `main` 里建一个播放列表，先调用一次 `count` 并打印，加两首歌以后再调用一次并打印。想一想：`count` 如果写成 `count(self)`（不带 `&`）会怎样？
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+struct Playlist {
+    songs: Vec<String>,
+}
+
+impl Playlist {
+    fn new() -> Playlist {
+        Playlist { songs: Vec::new() }
+    }
+
+    fn count(&self) -> usize {           // 只是读，所以借一个共享引用
+        self.songs.len()
+    }
+
+    fn add(&mut self, song: &str) {      // 要改，所以借一个可变引用
+        self.songs.push(String::from(song));
+    }
+}
+
+fn main() {
+    let mut list = Playlist::new();
+    println!("{}", list.count());         // 0
+    list.add("Blue");
+    list.add("Rust");
+    println!("{}", list.count());         // 2 —— list 还能用，说明 count 没把它拿走
+}
+```
+
+如果 `count` 写成 `count(self)`，第一次调用就会把整个播放列表移进方法里，方法结束时它被丢弃；再调用 `list.add(…)` 就会报 `E0382`（用了被移走的值）。只读的方法一律用 `&self`。
+
+**关键要点**：只是读，就用 `&self`；要改，就用 `&mut self`；只有真的要把这个值消耗掉的时候，才用不带 `&` 的 `self`。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：购物车结算</strong>（点击展开）</summary>
+
+**挑战**：把一段 JavaScript 的购物车逻辑改写成借用。
+
+```js
+// JavaScript —— 算总价，再打折扣
+function total(cart) {
+  return cart.reduce((sum, item) => sum + item[1], 0);
+}
+
+function applyDiscount(cart, percent) {
+  for (const item of cart) {
+    item[1] = Math.round(item[1] * (100 - percent) / 100);
+  }
+}
+
+const cart = [["apple", 300], ["bread", 250]];
+console.log(total(cart));        // 550
+applyDiscount(cart, 10);
+console.log(total(cart));        // 495
+```
+
+上面这段 JavaScript 代码做的事：购物车里每一项是“名字加价格”的小数组。`total` 里的 `reduce` 是数组自带的方法，它从 0 开始，把每项的价格（`item[1]`）累加起来。`applyDiscount` 用 `for…of` 一项一项地取出元素，把价格乘以 `(100 - percent)`、再除以 `100`，用 `Math.round` 四舍五入成整数以后写回这一项。两个函数拿到的都是 `cart` 的引用，所以 `applyDiscount` 直接改了外面的 `cart`。
+
+1. 写 `fn total(cart: &[(String, u32)]) -> u32`：借来读，返回总价。
+2. 写 `fn apply_discount(cart: &mut [(String, u32)], percent: u32)`：借来改，把每项的价格按折扣重算（价格乘以 `(100 - percent)` 再除以 100）。
+3. 在 `main` 里用同样的购物车调用它们，打印 `550` 和 `495`。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+fn total(cart: &[(String, u32)]) -> u32 {         // 借来读
+    let mut sum = 0;
+    for item in cart {
+        sum += item.1;                            // 元组的第 2 项：价格
+    }
+    sum
+}
+
+fn apply_discount(cart: &mut [(String, u32)], percent: u32) {   // 借来改
+    for item in cart {                              // cart 就是借来改的列表：直接遍历，每一项都能改
+        item.1 = item.1 * (100 - percent) / 100;
+    }
+}
+
+fn main() {
+    let mut cart = vec![
+        (String::from("apple"), 300),
+        (String::from("bread"), 250),
+    ];
+    println!("{}", total(&cart));                 // 550
+    apply_discount(&mut cart, 10);
+    println!("{}", total(&cart));                 // 495
+}
+```
+
+还有一点和 JavaScript 版不一样：JavaScript 版用 `Math.round` 四舍五入，Rust 版是整数除法，小数部分直接去掉。这道题的价格正好除得尽（300 变成 270，250 变成 225），所以两边结果相同；换一个除不尽的价格就不同了，比如 333 打九折，JavaScript 版得到 300，Rust 版得到 299。
+
+**关键要点**：`total` 用 `&cart` 借来读，`apply_discount` 用 `&mut cart` 借来改，购物车从头到尾都在 `main` 手里。`item.1` 是元组的第 2 项（价格）。`for item in cart` 遍历的就是这份借来改的列表，所以循环里的 `item` 可以改，改的是 `cart` 本身——它和第 5 章的 `for item in &mut cart` 是一回事。
 
 </details>
 </details>

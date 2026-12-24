@@ -19,6 +19,26 @@
 
 在 JavaScript 的世界里，工具链（tool chain，写程序要用的一串工具，像链子一样一环接一环）要你自己一样一样拼起来：编译器、打包工具（bundler，把很多个文件合成一个的工具）、格式化工具、代码检查工具和测试运行器（test runner，替你把测试跑一遍的程序）。每一个都从 npm 上单独安装（npm 是 JavaScript 的包管理器，相当于 Rust 的 Cargo），每一个还带一份自己的配置文件。Rust 只装一次，就带来了其中大部分：rustup（安装和更新 Rust 工具的那个程序）带来编译器 `rustc`、构建工具 `cargo`、格式化工具 `rustfmt` 和代码检查工具 Clippy，而且不用任何配置，它们就能干活。这一章把你熟悉的每个 JavaScript 工具，和干同样活的那个 Rust 工具并排放在一起。
 
+### 什么时候用哪个工具
+
+> **📖 名词解释**（这一节的词）
+> - **`cargo test`**：Cargo 自带的测试命令，把项目里的测试跑一遍，这一章后面会讲。
+> - **`cargo build --release`**：做出给用户用的那种成品，也就是发布构建（release build）。
+> - **提交（commit）**：用 git 把当前的改动记进历史。git 是记录代码改动历史的工具。
+
+这些工具不用每次全跑一遍。按你正在做的事挑一条就行：
+
+| 你正在做什么 | 运行什么 | 为什么是它 |
+|:---|:---|:---|
+| 正在写代码，想知道写得对不对 | `cargo check` | 只检查，不做出程序，比 `cargo build` 快 |
+| 想让写法更地道 | `cargo clippy` | 编译器报过的问题以外，再多挑一轮写法上的问题 |
+| 一段代码写完了 | `cargo fmt` | 把排版排整齐 |
+| 改了一个函数，或者它的 `///` 说明 | `cargo test` | 文档里的示例也会跟着跑一遍（见后面 `cargo doc` 一节） |
+| 准备提交 | `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` | 和 CI 里跑的命令一样，问题在本地先暴露出来 |
+| 要把程序交给用户 | `cargo build --release` | 做出优化过的成品 |
+
+平时写得最多的是 `cargo check` 和 `cargo fmt`。带 `-D warnings` 的那一条留到准备提交时再跑。平时 `cargo clippy` 报了警告，最好当场照着改掉再往下写：第 16 章说过，要像对待 `tsc` 报的错一样对待它们。实在要留到以后再改的，提交前也得让这一条命令一条警告也不剩。
+
 ### rustc 和 tsc
 
 > **📖 名词解释**（这一节的词）
@@ -46,7 +66,6 @@
 ### cargo fmt 和 Prettier
 
 > **📖 名词解释**（这一节的词）
-> - **CI（持续集成）**：每次把代码交上去，服务器就自动编译、测试的那套流程。
 > - **退出码（exit code）**：程序结束时交给系统的一个数字。0 表示一切正常，别的数字表示出了问题。
 > - **diff（差异）**：把“原来的”和“改过以后的”并排列出来，`-` 开头是删掉的行，`+` 开头是新增的行。
 > - **nightly 工具链**：Rust 每天都发布一次的“试验版”，带着一些还不稳定的选项；平时装的 stable（正式版）里没有这些选项。
@@ -85,7 +104,36 @@ fn main() {
 }
 ```
 
-`cargo fmt --check` 是给 CI 用的那一条，相当于 `prettier --check .`：它什么都不改写，只打印一份 diff，而且只要有文件没格式化，就以退出码 1 结束。和 Prettier 一样，rustfmt 的选项也很少，全都是关于排版的：`max_width`（默认 100）对应 Prettier 的 `printWidth`（一行最多写多宽），`tab_spaces`（默认 4）对应它的 `tabWidth`（一次缩进几个空格），其余很多选项只在 nightly 工具链上才有。它们写进项目文件夹里一个叫 `rustfmt.toml` 或 `.rustfmt.toml` 的文件（`rustfmt --help=config` 会列出它们）。还有一点：rustfmt 从不碰字符串字面量的内部（字符串字面量就是写在引号里的那段文字），所以一条很长的消息会一直留在很长的一行上——要断行，得你自己来。
+`cargo fmt --check` 是给 CI 用的那一条，相当于 `prettier --check .`：它什么都不改写，只打印一份 diff，而且只要有文件没格式化，就以退出码 1 结束。和 Prettier 一样，rustfmt 的选项也很少，全都是关于排版的：`max_width`（默认 100）对应 Prettier 的 `printWidth`（一行最多写多宽），`tab_spaces`（默认 4）对应它的 `tabWidth`（一次缩进几个空格），其余很多选项只在 nightly 工具链上才有。它们写进项目文件夹里一个叫 `rustfmt.toml` 或 `.rustfmt.toml` 的文件（`rustfmt --help=config` 会列出当前工具链上能用的选项）。还有一点：rustfmt 从不碰字符串字面量的内部（字符串字面量就是写在引号里的那段文字），所以一条很长的消息会一直留在很长的一行上——要断行，得你自己来。
+
+**给选项换一个值。** 默认值不合适的时候，在项目文件夹里（和 `Cargo.toml` 放在一起）新建一个 `rustfmt.toml`，一行写一项。先拿 `max_width` 试一试：
+
+```toml
+max_width = 80
+```
+
+下面这段代码里，`let subtotal = …` 这一行有 87 个字符宽，没超过默认的 100，所以 `cargo fmt` 不会动它：
+
+```rust
+// Rust —— 中间那一行有 87 个字符宽，比默认的 max_width（100）短
+fn main() {
+    let subtotal = 3 * 4 + 1 * 20 + 2 * 35 + 5 * 12 + 10 * 3 + 4 * 15 + 7 * 6 + 2 * 25;
+    println!("{subtotal}"); // 344
+}
+```
+
+写上 `max_width = 80` 以后再运行 `cargo fmt`，rustfmt 从等号后面把这一行折开，程序做的事不变：
+
+```rust
+// Rust —— rustfmt.toml 里写上 max_width = 80 以后，cargo fmt 的结果
+fn main() {
+    let subtotal =
+        3 * 4 + 1 * 20 + 2 * 35 + 5 * 12 + 10 * 3 + 4 * 15 + 7 * 6 + 2 * 25;
+    println!("{subtotal}"); // 344
+}
+```
+
+还有两件小事。一是选项名拼错了，rustfmt 不报错，只提醒一句 `Warning: Unknown configuration option`，后面跟着那个它不认识的名字，然后照默认的设置排版，所以改完配置要看一眼屏幕上有没有这句话。二是想让某一个条目（item，代码里一项一项的东西，比如一个函数）保持你亲手排的样子，就在它上面写 `#[rustfmt::skip]`，相当于 Prettier 的 `// prettier-ignore`：rustfmt 会跳过紧挨着它的那个条目。
 
 ### Clippy 和 ESLint
 
@@ -96,13 +144,13 @@ fn main() {
 > - **警告（warning）**：工具提醒你“这里写得不太好”的一行话。它不是报错：程序照样能编译、能运行。
 > - **git 仓库和提交**：git 是记录代码改动历史的工具，用它管起来的项目文件夹叫 git 仓库；“提交”（commit）是把当前的改动记进历史。
 > - **条目（item）**：代码里一项一项的东西，比如一个函数、一个结构体。
-> - **属性（attribute）**：写在 `#[…]` 里、贴在某一个条目上方的标注，用来说明“这个东西有什么特别之处”。
+> - **属性（attribute）**：写在 `#[…]` 里、贴在某一个条目上方的记号，用来说明“这个东西有什么特别之处”。
 > - **下标（index）**：元素在数组里的编号，从 0 开始。
 > - **级别（level）**：一条检查管到多严：允许（allow，不管）、警告（warn，提醒但不管）、拒绝（deny，当成错误拦下来）。
 
 ESLint 要先装一个开发依赖，要一份配置文件（`.eslintrc.*`，或者从第 9 版开始的 `eslint.config.js`），还要挑一组规矩，比如 `eslint:recommended`（ESLint 自带的推荐规矩），然后它才会报告任何东西。Clippy 这些都不用：它是工具链的一部分（要是没有它，就运行 `rustup component add clippy`），不用任何配置就能工作，它默认的那一套——检查组 `clippy::all`——已经按警告级别打开了。ESLint 把排版留给 Prettier，同样，Clippy 把排版留给 rustfmt，只看代码本身。
 
-下面是一个 JavaScript 程序员不假思索就会写出的代码。后面的输出，来自把它存成那个 `cart` 项目的 `src/main.rs`，其中第二条警告省略了。路径按 macOS 和 Linux 上的样子显示；Windows 上打印的是 `src\main.rs`。
+下面是一个 JavaScript 程序员不假思索就会写出的代码。后面的输出，来自把它存成那个 `cart` 项目的 `src/main.rs`，其中第二条警告省略了。路径按 macOS 和 Linux 上的样子显示；Windows 上打印的是 `src\main.rs`。Clippy 的措辞随版本略有不同，报哪几条、谁先谁后也可能不一样：以你自己屏幕上的输出为准。
 
 ```rust
 // Rust —— JavaScript 程序员常写的代码：能编译、能运行，Clippy 对它有两条意见
@@ -174,7 +222,7 @@ fn main() {
 
 上面这段 Rust 代码做的事：`total` 直接把 `prices.iter().sum()` 算出的结果作为返回值交回去，不再先存进 `sum`、再写 `return`；`main` 里的条件换成了 `!cart.is_empty()`（读作“购物车不是空的”），比“长度大于 0”更直白。现在 `cargo clippy` 只打印 `Checking cart v0.1.0 (…)` 和一行 `Finished`。还有两件事要知道：
 
-- 用下标写 `for` 循环，也就是 JavaScript 的写法（`for i in 0..prices.len()`），会得到 `clippy::needless_range_loop`，以及“直接遍历值”的建议——遍历就是把值从头到尾一个一个走一遍，不用下标（[第 12 章 — 闭包和迭代器](ch12-closures-and-iterators.md)）。
+- 用下标写 `for` 循环（JavaScript 里常见的写法，搬到 Rust 里就是 `for i in 0..prices.len()`），会得到 `clippy::needless_range_loop`，以及“直接遍历值”的建议——遍历就是把值从头到尾一个一个走一遍，不用下标（[第 12 章 — 闭包和迭代器](ch12-closures-and-iterators.md)）。
 - `cargo clippy --fix` 自己动手应用那些可以放心应用的修改建议，就像 `eslint --fix` 那样——这里两条都会应用。项目不在 git 仓库里，或者有还没提交的改动时，它就拒绝运行，这样你总能撤销结果。
 
 **关掉一条检查。** Clippy 说得对的时候就改代码，它几乎总是对的。当某条警告对你的情况并不合适时，就只在需要它的最小的那一个条目上关掉这一条检查，并且在旁边写上原因：
@@ -198,6 +246,38 @@ $ cargo clippy --all-targets -- -D warnings
 ```
 
 对修改之前的代码，两条警告会以 `error:` 的样子回来，命令以 `error: could not compile …`（“无法编译”）结束，于是 CI 的这一步就失败了。Cargo 1.97 及以后的版本不用加命令行参数也能做到这一点：在 `.cargo/config.toml` 里写 `[build] warnings = "deny"`。`cargo clippy --explain len_zero` 打印一条检查的说明文档；完整的列表在 https://clippy.rust-lang.org/main/index.html，项目在 https://github.com/rust-lang/rust-clippy。
+
+**给一条检查设一个数。** 有的检查背后藏着一个数。“参数太多”这一条默认的上限是 7，所以警告里写的是 `this function has too many arguments (8/7)`：斜杠前面是实际的参数个数，后面是上限。JavaScript 这边，这样的数和级别一起写在 ESLint 的配置文件里：
+
+```js
+// JavaScript —— eslint.config.js：ESLint 的配置文件，一行一条规矩
+export default [
+  {
+    rules: {
+      "no-unused-vars": "warn",   // 定义了却没用到的变量：提醒
+      "max-params": ["warn", 3],  // 参数多于 3 个：提醒
+    },
+  },
+];
+```
+
+上面这段 JavaScript 代码做的事：这不是一个要运行的程序，而是一个配置文件，通常叫 `eslint.config.js`，放在项目的文件夹里。`export default` 把后面的东西交出去，当这份配置用。`rules` 里一行是一条规矩：冒号左边是规矩的名字，右边是级别，或者级别加一个数。`"warn"` 表示只提醒；`["warn", 3]` 多带了一个数，意思是“提醒，上限是 3 个”。用它检查一个有 8 个参数的函数，ESLint 会说 `Function 'submit' has too many parameters (8). Maximum allowed is 3`。
+
+Rust 把级别和数分开放。级别你已经见过两种写法：写在代码里（`#[allow]`、`#[warn]`、`#[deny]`），和写在命令行上（`-A`、`-W`、`-D`）。还可以像 ESLint 那样写进项目的配置文件，也就是 `Cargo.toml` 里的一张 `[lints.clippy]` 表：
+
+```toml
+[lints.clippy]
+unwrap_used = "warn"       # 打开一条默认关着的检查
+needless_return = "deny"   # 把默认的警告升级成错误
+```
+
+它管这个项目里的所有代码。表里的 Clippy 检查只有 `cargo clippy` 会用上，`cargo build` 不理它们。数则写在另一个文件 `clippy.toml` 里（也放在项目文件夹里，和 `Cargo.toml` 并排）：
+
+```toml
+too-many-arguments-threshold = 3
+```
+
+写上这一行再运行 `cargo clippy`，八个参数的 `submit`（去掉 `#[allow(...)]` 之后）得到的是 `this function has too many arguments (8/3)`：斜杠后面的上限从 7 变成了 3。要注意 Cargo 的一个小习惯：只改了 `clippy.toml`、源文件一个字没动的话，`cargo clippy` 会直接用上一次的结果，看不到变化；把 `src/main.rs` 改动一下再运行（或者先运行 `cargo clean`），它才重新检查。每项设置叫什么名字，有两个办法知道。一是运行 `cargo clippy --explain too_many_arguments`，输出的末尾写着这项设置的名字 `too-many-arguments-threshold` 和它的默认值 7。二是名字拼错了也不用怕，比如写成了 `too-many-arguments-treshold`，Clippy 直接报 `error: unknown field name`，提示你是不是想写 `too-many-arguments-threshold`，下面还把全部可用的名字列了一遍。
 
 ***
 
@@ -227,7 +307,59 @@ $ cargo clippy --all-targets -- -D warnings
 > - **文档注释**：写在代码里、专门用来说明“这个东西是干什么”的注释。TypeScript 里写成 `/** … */`，Rust 里写在 `///` 后面。工具能把它们收集起来，做成一个说明网站。
 > - **库（library）**：给别人调用的那部分代码。crate 里标了 `pub` 的东西是公开的，别人能用；没标的是私有的。
 
-typedoc 把 TypeScript 项目里 `/** … */` 的注释变成一个文档网站。`cargo doc` 对 Rust crate 的 `///` 注释做同样的事；`cargo doc --open` 还会在浏览器里打开结果，并以一行像 `Opening …/target/doc/cart/index.html` 这样的话结束。对一个库 crate 来说，只有 `pub` 的东西会出现；`--document-private-items` 会把其余的也显示出来（对一个程序的 `main.rs`，cargo 默认就这么做），而 `cargo test` 会把 `///` 注释里的代码块当作测试来运行。
+typedoc 把 TypeScript 项目里 `/** … */` 的注释变成一个文档网站。`cargo doc` 对 Rust crate 的 `///` 注释做同样的事；`cargo doc --open` 还会在浏览器里打开结果，并以一行像 `Opening …/target/doc/cart/index.html` 这样的话结束。对一个库 crate 来说，只有 `pub` 的东西会出现；`--document-private-items` 会把其余的也显示出来（对一个程序的 `main.rs`，cargo 默认就这么做），而在库 crate 里，`cargo test` 会把 `///` 注释里的代码块当作测试来运行。
+
+文档注释里还可以放一段示例。typedoc 会把 `@example` 后面的示例原样放进网页，但不会运行它；Rust 这边的示例会被 `cargo test` 当成测试跑一遍，叫文档测试（documentation test）。先看 JavaScript 的写法：
+
+```js
+// JavaScript —— JSDoc 注释里的示例：typedoc 会把它放进文档，但不会运行它
+/**
+ * 把价格加起来。
+ * @param {number[]} prices 一列价格
+ * @returns {number} 总和
+ * @example
+ * total([10, 20, 30]); // 60
+ */
+function total(prices) {
+  return prices.reduce((sum, price) => sum + price, 0);
+}
+
+console.log(total([10, 20, 30])); // 60
+```
+
+上面这段 JavaScript 代码做的事：`/** … */` 是 JSDoc 注释，写在函数 `total` 的上面。`@param` 说明参数，`@returns` 说明返回值，`@example` 后面是一段示例：调用 `total([10, 20, 30])`，得到 60。函数本身用 `reduce` 把价格从左到右加起来（`sum` 是到目前为止的和，`price` 是当前这一件的价格，`0` 是起点），最后一行真的调用了一次，打印 `60`。示例那一行只是注释里的文字：哪天有人把函数改坏了，这一行不会有任何人发现。
+
+Rust 的写法要放进一个库的 `src/lib.rs`（用 `cargo new shop --lib` 新建的项目里就有这个文件）。文档测试只在库上运行，程序的 `main.rs` 里写的不算：
+
+```rust
+// Rust —— src/lib.rs：文档注释里的示例，cargo test 会把它当成测试运行
+/// 把价格加起来。
+///
+/// ```
+/// let sum = shop::total(&[10, 20, 30]);
+/// assert_eq!(sum, 60);
+/// ```
+pub fn total(prices: &[i32]) -> i32 {
+    prices.iter().sum()
+}
+```
+
+上面这段 Rust 代码做的事：以 `///` 开头的行是文档注释。注释里三个反引号围出一个代码块，`cargo doc` 把它当作示例印在网页上，`cargo test` 则把它抄出来，单独编译、运行一次。示例里用库的名字 `shop` 调用 `total`，再用 `assert_eq!`（断言两边相等）检查结果是 60。只跑文档测试，用 `cargo test --doc`。在 `shop` 项目里运行它，输出是这样的（Windows 上是 `src\lib.rs`）：
+
+```text
+   Compiling shop v0.1.0 (…)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in …
+   Doc-tests shop
+
+running 1 test
+test src/lib.rs - total (line 4) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in …
+
+all doctests ran in …; merged doctests compilation took …
+```
+
+`(line 4)` 说的是这段示例从文件的第 4 行抄来。要是不小心把示例写错了，比如把 60 写成 61，这一行会变成 `test src/lib.rs - total (line 4) ... FAILED`，下面像普通测试失败一样列出 `left: 60` 和 `right: 61`。所以改完函数，记得让文档里的示例也跟着跑一遍。
 
 ### cargo build --release 和生产构建
 
@@ -257,6 +389,137 @@ typedoc 把 TypeScript 项目里 `/** … */` 的注释变成一个文档网站�
 - **cargo expand**（`cargo install cargo-expand`）打印一个文件在所有宏都展开以后的样子：`#[derive(Debug)]` 和 `println!` 变成了什么（[第 12.1 章 — 宏入门](ch12-1-macros-primer.md)）。https://github.com/dtolnay/cargo-expand
 - **cargo bench** 是内建的，运行一个项目的基准测试。编译器自己的 `#[bench]` 属性需要 nightly 工具链，所以在 stable 上，通常的选择是 `benches/` 文件夹里的 `criterion` crate——它对应 benchmark.js 或 Vitest 的 `bench`。https://docs.rs/criterion
 - **cargo audit**（`cargo install cargo-audit`）读取 `Cargo.lock`，列出在 RustSec 漏洞通告数据库里有记录的那些依赖——Rust 世界的 `npm audit`。https://rustsec.org/
+
+### 常见错误
+
+工具用错的时候，报错很少直接说“你用错了”。下面两个坑最容易踩到。
+
+**错误一：把 `-D warnings` 写在了 `--` 的前面。**
+
+```bash
+$ cargo clippy -D warnings
+```
+
+```text
+error: unexpected argument '-D' found
+
+Usage: cargo.exe check [OPTIONS]
+
+For more information, try '--help'.
+```
+
+三行的意思是：遇到了不认识的参数 `-D`；用法是 `cargo check` 加一些选项；想了解更多，试一试 `--help`。这是 Windows 上的输出，所以写着 `cargo.exe`；在 macOS 和 Linux 上，中间那一行写的是 `Usage: cargo check [OPTIONS]`。
+
+为什么错：`--` 是一道分界线，它前面的选项由 Cargo 自己读，后面的才转交给 Clippy。`-D` 写在了前面，Cargo 自己读到了它，可 Cargo 的选项里没有 `-D`，所以报错。改法是把 `--` 补上：
+
+```bash
+$ cargo clippy -- -D warnings
+```
+
+以后看到 `unexpected argument`，先想一想有没有哪个选项应该写到 `--` 的后面。同样的道理，`cargo run --release` 里的 `--release` 是 Cargo 的选项；想把它交给你的程序，要写 `cargo run -- --release`（[第 2 章 — 上手入门](ch02-getting-started.md) 讲过）。`--` 的两边各归谁管，这一章最后的“深入一点”会讲。
+
+**错误二：检查的名字照着警告的标题拼。**
+
+```rust
+// Rust —— ❌ 检查的名字拼错了：原来的警告还在，又多了一条新的
+// 警告的标题是 "unneeded `return` statement"，这里就照着标题拼了一个名字
+#[allow(clippy::unneeded_return)]
+fn total(prices: &[i32]) -> i32 {
+    let sum: i32 = prices.iter().sum();
+    return sum;
+}
+
+fn main() {
+    println!("{}", total(&[10, 20, 30])); // 60
+}
+```
+
+运行 `cargo clippy`，得到两条警告。第一条抄在下面；第二条就是前面见过的 ``unneeded `return` statement``（“不需要 `return` 语句”），这里省略：
+
+```text
+warning: unknown lint: `clippy::unneeded_return`
+ --> src/main.rs:3:9
+  |
+3 | #[allow(clippy::unneeded_return)]
+  |         ^^^^^^^^^^^^^^^^^^^^^^^ help: did you mean: `clippy::needless_return`
+  |
+  = note: `#[warn(unknown_lints)]` on by default
+
+warning: unneeded `return` statement
+…
+```
+
+为什么错：检查的名字不在标题里，而在 `= note:` 那一行，是 `needless_return`，不是 `unneeded_return`。名字没对上，`#[allow(...)]` 就什么也没关掉，原来的警告照旧。
+
+第一条警告的意思是“不认识的检查”：这个名字根本不存在。`did you mean` 后面是它猜的一个最接近的名字。这次猜对了，但它也会猜错（把 `too_many_arguments` 拼成 `too_many_args` 时，它猜的是 `too_many_lines`），所以别照着猜的改，要照着 `= note:` 改：
+
+```rust
+// Rust —— ✅ 名字照着 = note: 那一行抄
+#[allow(clippy::needless_return)] // 只演示写法：这条警告说得对，最好还是像前面那样去掉 return
+fn total(prices: &[i32]) -> i32 {
+    let sum: i32 = prices.iter().sum();
+    return sum;
+}
+
+fn main() {
+    println!("{}", total(&[10, 20, 30])); // 60
+}
+```
+
+现在 `cargo clippy` 只打印 `Checking cart v0.1.0 (…)` 和一行 `Finished`。
+
+还有一个小坑顺便说一句。`cargo clippy --fix` 要改你的文件，所以项目不在 git 仓库里，或者有还没提交的改动时，它拒绝运行，报错以 `error: no VCS found for this package`（这个项目不在 git 仓库里）或者 `error: the working directory of this package has uncommitted changes`（有还没提交的改动）开头，后面紧跟着就是对应的选项：`--allow-no-vcs` 和 `--allow-dirty`。最稳的办法是先提交，再运行。
+
+### 深入一点：`cargo clippy` 背后发生了什么
+
+> **📖 名词解释**（这一节的词）
+> - **子命令（subcommand）**：跟在 `cargo` 后面的那个词，比如 `cargo build` 里的 `build`。
+> - **包装程序（wrapper）**：套在另一个程序外面的一层。它让里面的程序照常干活，再在前后加上自己要做的事。
+
+> **💡 生活比喻**
+> 一家快递公司的分拣员只认自己单子上的项目：加急、保价、货到付款。有一项“开箱查验”的服务，是请一位更爱挑毛病的质检员来替原来的质检员值班：他先把原质检员那套流程从头走一遍，一个细节也不少，再按自己额外的一张清单多查几处。包裹上画着一道线，线前面的话是说给分拣员听的；线后面的话，分拣员看也不看，原封不动地交给质检员。
+>
+> 对应到程序里：分拣员是 Cargo；来接班的质检员是 Clippy，他替的是编译器 `rustc` 的班；原质检员那套流程是编译器自己的检查，额外的清单是 Clippy 的检查；包裹上的那道线是 `--`。质检员是谁、他接到了什么，加上 `-v` 就能看到。
+
+错误一那段报错里，中间那一行写的是 `Usage: cargo.exe check [OPTIONS]`：`cargo clippy` 在底下跑的，原来是一次 `cargo check`。沿着这条线索往下看，能弄明白两件事。
+
+**第一件：Cargo 并不认识 Clippy。** `build`、`check` 这些子命令是 Cargo 自己会的，`clippy` 不在其中。你敲 `cargo clippy`，Cargo 做的只是去找一个名字叫 `cargo-clippy` 的程序，找到就交给它去办。`cargo --list` 会列出所有它能运行的命令，Clippy 装好以后里面就有一行 `clippy`。
+
+用 `cargo install` 装出来的工具也是同样的道理：程序的名字以 `cargo-` 开头的，可以用 `cargo 名字` 运行，cargo-expand 是这样；不是的，比如 bacon，就直接敲它的名字。没装的时候硬敲 `cargo bacon`，得到的是 ``error: no such command: `bacon` ``，下面还跟着两行 `help:` 提示，其中一行让你用 `cargo search cargo-bacon` 去找。
+
+**第二件：Clippy 站在编译器的位置上干活。** `cargo-clippy` 替你运行的，是一次把“编译器”从 `rustc` 换成 `clippy-driver` 的 `cargo check`。在 `cargo clippy` 后面加上 `-v`（verbose，把实际运行的命令一行行打印出来），能看到下面这一行。这是 Windows 上的输出，路径里的反斜杠是 Windows 的写法，省略的部分用 `…` 表示：
+
+```text
+     Running `…\bin\clippy-driver.exe '…\bin\rustc.exe' --crate-name cart --edition=2024 'src\main.rs' …`
+```
+
+`clippy-driver` 是一个包装程序：命令行里紧跟在它后面的，就是真正的 `rustc`。它先把编译器该做的检查全部做完，再把自己那一套检查补上。这就解释了三件事。
+
+第一，Clippy 的警告长得和编译器的警告一模一样，因为它们是同一个程序报出来的。第二，`cargo clippy` 报的警告有两种来源。下面这段代码，编译器和 Clippy 各报一条：
+
+```rust
+// Rust —— 同一段代码，编译器和 Clippy 各报一条警告
+fn total(prices: &[i32], member: bool) -> i32 {
+    let sum: i32 = prices.iter().sum();
+    return sum;
+}
+
+fn main() {
+    println!("{}", total(&[10, 20, 30], true)); // 60
+}
+```
+
+| 命令 | 结果 |
+|:---|:---|
+| `cargo build` | 1 条警告：编译器报“参数 `member` 没用上” |
+| `cargo clippy` | 2 条：上面那一条，加上 Clippy 报的“不需要 `return`” |
+| `cargo clippy -- -D warnings` | 2 条错误，编译失败 |
+
+看每条警告的 `= note:` 就能分清是谁报的：名字带 `clippy::` 的是 Clippy 的，不带的是编译器自己的。
+
+第三，`-D warnings` 两种警告一起管，因为 `warnings` 是编译器内置的一个组，意思就是“所有警告”。`cargo check` 和 `cargo build` 后面却不能接 `-- -D warnings`：它们不像 `cargo clippy` 那样替你转交选项，Cargo 读到 `-D` 就报前面那个 `unexpected argument`。
+
+`--` 的意思到这里就清楚了：它前面的，Cargo 自己读；它后面的，Cargo 不看，转交给这条命令最后调用的那个程序。`cargo run` 交给你的程序，`cargo test` 交给测试程序，`cargo clippy` 交给 clippy-driver。`-A`、`-W`、`-D` 正是编译器给检查定级别的写法，所以它们要写在那道线的后面。
 
 ***
 

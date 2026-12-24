@@ -28,7 +28,7 @@ TypeScript（给 JavaScript 加上类型标注的一种写法）里最接近的�
 3. 读写 `static mut`（可变的静态变量）。
 4. 读取 `union` 的一个字段。
 
-（实现一个 `unsafe trait`，比如第 13 章的 `Send` 和 `Sync`，是第五种情况，写应用程序几乎用不到。）这几条承诺里只要有一条错了，结果就是**未定义行为**（undefined behaviour）：不会抛出一个让你接住的异常，程序可能崩溃，也可能悄悄算出一个莫名其妙的结果。
+（实现一个 `unsafe trait`，比如第 13 章的 `Send` 和 `Sync`，是第五种情况，写应用程序几乎用不到。）做这几类操作时，你做的保证只要有一条是错的，结果就是**未定义行为**（undefined behaviour）：不会抛出一个让你接住的异常，程序可能崩溃，也可能悄悄算出一个莫名其妙的结果。
 
 > **💡 生活比喻**
 > 一个工地四周围着护栏，门口站着门卫。人和材料进门都要过门卫的检查，所以围墙里面不容易出大事故。`unsafe` 就是工地上拆掉护栏的一小块地方：在这里做上面那四件事，门卫不再替你检查，得你自己保证它们不出事；真出了事故，没人拦你，只能你自己负责。不过门卫只是在这四件事上放了手，别的检查照做；工地其他地方更是一点没少。
@@ -59,7 +59,46 @@ fn main() {
 
 上面这段 Rust 代码做的事：`scores` 是装着 `[10, 20, 30]` 的一个 `Vec`（第 5 章讲过的、可以变长的列表）。`first` 记着第一个分数的地址，类型是 `*const i32`，只能读；`last` 记着第三个分数的地址，类型是 `*mut i32`，能写。直接顺着 `first` 读值，编译器会报 `E0133`，所以那一行只能注释掉。把 `*last = 35` 放进 `unsafe { }`，就是你的承诺：“`last` 指的地方有效，而且没有别人在用它。”于是第三个分数变成了 35，最后打印 `[10, 20, 35]`。`*last` 里开头的 `*` 就是解引用：顺着地址找到那个值，可以读它，也可以往里写。
 
-原生指针还可以比它的值活得更久：指向一个已经被丢弃的变量的原生指针，照样能编译；在 `unsafe { }` 里解引用它，读到的是一块已经还回去的内存。没有任何提示，也不会抛出异常。（本章注释里引用的 `E0133` 报错原文，是 2024 版次（edition，语言规则的版本，第 2 章讲过）的措辞，也就是 `cargo new` 默认用的版次；2021 版次的结尾是 `requires unsafe function or block`。）
+原生指针还可以比它的值活得更久：指向一个已经被丢弃的变量的原生指针，照样能编译；在 `unsafe { }` 里解引用它，读到的是一块已经还回去的内存。没有任何提示，也不会抛出异常。（本章注释里引用的 `E0133` 报错原文，是 2024 版次的措辞，也就是 `cargo new` 默认用的版次；版次是语言规则的版本，第 2 章讲过。2021 版次的结尾是 `requires unsafe function or block`。）
+
+原生指针还可能是空的。先看 JavaScript 里最接近的东西：`null`（这里没有值）。顺着它找东西会出错，但那是一个接得住的异常。
+
+```js
+// JavaScript —— 顺着 null 找东西：会抛出异常，但是能接住
+let saved = null;                // 还没有保存过分数：这里是 null（这里没有值）
+
+try {
+  console.log(saved.points);     // 顺着 null 去找 points：出错
+} catch (error) {
+  console.log(error instanceof TypeError);   // true —— 错误被接住了，程序接着往下走
+}
+console.log("程序还在跑");       // 程序还在跑
+```
+
+上面这段 JavaScript 代码做的事：`saved` 是 `null`，意思是“这里没有值”。`console.log(saved.points)` 想顺着 `saved` 去找它的 `points`，于是抛出一个 `TypeError`（值的类型不对时的异常）。外面的 `try { … } catch (error) { … }` 是第 9 章讲过的写法：`try` 里出了错，就跳到 `catch` 里处理。`error instanceof TypeError` 是在问“这个错误是 `TypeError` 这种类型的吗”，答案 `true` 被打印出来。接着打印“程序还在跑”：出了错，程序没有停。
+
+Rust 里“什么都不指”的原生指针叫作**空指针**（null pointer），用 `std::ptr::null()` 造出来。编译器不知道一个原生指针是不是空的，所以顺着它读值之前，要你自己先看一眼：
+
+```rust
+// Rust —— 原生指针可能是空的：先检查，再进 unsafe
+fn read_at(pointer: *const i32) -> Option<i32> {
+    if pointer.is_null() {
+        return None;                          // 检查放在 unsafe 的外面
+    }
+    Some(unsafe { *pointer })                 // 能走到这里，指针一定不是空的
+}
+
+fn main() {
+    let score = 25;
+    let present: *const i32 = &score;               // 指向 score
+    let missing: *const i32 = std::ptr::null();     // 空指针：什么都不指
+    println!("{:?} {:?}", read_at(present), read_at(missing));   // Some(25) None
+}
+```
+
+上面这段 Rust 代码做的事：`present` 指向变量 `score`；`missing` 是一个空指针。`read_at` 先用 `is_null()`（“是空的吗？”）检查：是空的就返回 `None`，不是空的才在 `unsafe { }` 里顺着指针读值。所以打印出 `Some(25) None`。和 JavaScript 那段相比，差别在于谁来发现问题：那里是运行到一半抛出异常；这里把“有没有值”变成了返回值，类型是 `Option`（第 6 章讲过的盒子）。
+
+`is_null()` 这一步不能省。把检查去掉，直接写 `unsafe { *missing }`，编译器不会拦你（这正是 `unsafe` 的意思），运行时也没有异常可以接。我们试了一次：用 `cargo run`（调试构建，第 2 章讲过）运行，程序在这一行中止，最后打印 `null pointer dereference occurred`（读了一个空指针）；用 `cargo run --release`（发布构建）运行，这一行却打印出 `0`，程序接着往下跑，什么提示都没有。它会怎样，没有保证：这就是本章开头说的未定义行为。所以不要运行这样的代码。规矩只有一条：进 `unsafe` 之前，先把能检查的都检查完。
 
 ### 2. 调用 `unsafe` 函数
 
@@ -119,6 +158,49 @@ fn main() {
 
 实际写程序时，应该照 `VISITS` 那几行来：数字用 `AtomicU32`，大一点的数据用 `Mutex`（第 13 章讲过的“一次只能进一个人的房间”），只创建一次的值用 `OnceLock`（一个只能放一次东西的盒子，放进去以后就一直留着，第 15 章会讲）。要用的时候先想到这几样；`static mut` 几乎从来都用不上。
 
+再从 JavaScript 这边看一次。下面是一个很普通的 JavaScript 程序：它把来访人数记在模块最外层的变量里。
+
+```js
+// JavaScript —— 模块最外层的变量：这个文件里的函数都能改它
+let visits = 0;                  // 记录来访人数
+
+function recordVisit() {
+  visits += 1;                   // 先读出来，加一，再写回去
+}
+
+recordVisit();
+recordVisit();
+console.log(visits);             // 2
+```
+
+上面这段 JavaScript 代码做的事：`visits` 写在所有函数的外面，所以这个文件里的函数都看得见它。`recordVisit` 每被调用一次，就把 `visits` 加一。调用两次以后，打印出 `2`。在 JavaScript 里这样写没问题：第 13 章讲过，JavaScript 只给你一个线程（一个工人），`visits += 1` 做到一半的时候，不会有别人插进来。
+
+Rust 的程序可以有好几个线程。`+= 1` 看着是一步，其实是三步：读出来、加一、写回去。两个线程同时做这三步，可能都读到了同一个旧值，各加一以后再写回去，结果只多了一。这就是第 13 章讲的**数据竞争**，也是 `static mut` 要放进 `unsafe` 的原因：编译器不知道别的线程在做什么，只能让你自己保证。原子类型把排队的事交回给 Rust，所以它不需要 `unsafe`：
+
+```rust
+// Rust —— 两个线程同时给原子类型加一，谁也不会把谁的结果弄丢
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static VISITS: AtomicU32 = AtomicU32::new(0);
+
+fn add_visits(times: u32) {
+    for _ in 0..times {
+        VISITS.fetch_add(1, Ordering::Relaxed);   // 加一是分不开的一步，中间插不进别的线程
+    }
+}
+
+fn main() {
+    let other = std::thread::spawn(|| add_visits(1000));   // 开一个线程，让它加 1000 次
+    add_visits(1000);                                       // 主线程同时也加 1000 次
+    other.join().unwrap();                                  // 等那个线程干完
+    println!("{}", VISITS.load(Ordering::Relaxed));         // 2000
+}
+```
+
+上面这段 Rust 代码做的事：`std::thread::spawn`（第 13 章讲过）开出一个新线程，它在后台调用 `add_visits(1000)`；与此同时，主线程（程序一开始就在的那条流水线）自己也调用了一次。`join()` 的意思是“等它干完”。`fetch_add(1, …)` 把“读、加、写”合成分不开的一步，所以最后打印出 `2000`，每次运行都是 `2000`。`Ordering::Relaxed` 是排队严格程度的一个档位：只保证这一次加一不被人插队，别的先后顺序一概不管。
+
+要是把 `VISITS` 换成前面的 `static mut REQUESTS`，让两个线程各自在 `unsafe { }` 里写 `REQUESTS += 1`，编译器一句话也不说，结果却没有保证：可能少算，也可能碰巧是对的。这就是“先想安全写法”的理由。
+
 ### 4. 读取联合体的字段
 
 > **📖 名词解释**
@@ -175,7 +257,7 @@ fn split_at_mut(values: &mut [i32], mid: usize) -> (&mut [i32], &mut [i32]) {
 
 fn main() {
     let mut scores = [10, 20, 30, 40, 50];
-    // let (left, right) = (&mut scores[..3], &mut scores[3..]);   // ❌ error[E0499]: cannot borrow `scores` as mutable more than once at a time（不能同时可变借用 `scores` 两次）
+    // let (left, right) = (&mut scores[..3], &mut scores[3..]);   // ❌ error[E0499]: cannot borrow `scores` as mutable more than once at a time（不能同时可变引用 `scores` 两次）
     let (left, right) = split_at_mut(&mut scores, 3);
     left[0] += 1;
     right[0] += 1;                        // 同一个数组的两个可变视图
@@ -183,7 +265,7 @@ fn main() {
 }
 ```
 
-上面这段 Rust 代码做的事：想把 `scores` 从中间分成前后两半，两半都拿来改。直接写 `(&mut scores[..3], &mut scores[3..])`（前三个元素一份，剩下的元素一份），编译器会拒绝，报 `E0499`。`split_at_mut` 先检查 `mid` 没有超过长度，再在 `unsafe` 里用地址直接造出两个切片。两个切片改的是同一个数组里不同的元素，所以最后打印 `[11, 20, 30, 41, 50]`。
+上面这段 Rust 代码做的事：想把 `scores` 分成前后两段，两段都拿来改。直接写 `(&mut scores[..3], &mut scores[3..])`（前三个元素一份，剩下的元素一份），编译器会拒绝，报 `E0499`。`split_at_mut` 先检查 `mid` 没有超过长度，再在 `unsafe` 里用地址直接造出两个切片。两个切片改的是同一个数组里不同的元素，所以最后打印 `[11, 20, 30, 41, 50]`。
 
 这两个切片共用一个数组，但从来不共用同一个元素，所以两边可以同时写。让这段代码成为“好的 unsafe 代码”的有三点，也是你写自己的 unsafe 代码时要守的规矩：unsafe 块很短，而且待在一个小函数里；让它安全的那次检查（`mid <= len`）就在它的上面；这个函数本身可以安全地调用，外面谁也看不到原生指针。只有在没有任何安全写法能表达你要做的事时才写 `unsafe`，并且在代码旁边用注释写明它为什么是安全的。
 
@@ -235,7 +317,7 @@ wasm-bindgen = "0.2"
 js-sys = "0.3"
 ```
 
-`crate-type = ["cdylib"]` 的意思是：把这个 crate 编译成一个动态库（编译好的、给别的程序调用的库文件）——对这个编译目标来说，就是那个 `.wasm` 文件。`wasm-bindgen` 和 `js-sys` 是接下来要用的两个依赖。
+`crate-type = ["cdylib"]` 的意思是：把这个 crate 编译成一个动态库（编译好的、给别的程序调用的库文件）——对这个编译目标来说，就是那个 `.wasm` 文件。`wasm-bindgen` 和 `js-sys` 是接下来要用的两个依赖。新一点的 cargo 在你还没写到用到 `js-sys` 的那一步之前，会警告一句 `unused dependency`（依赖加了还没用上）。它不影响编译和运行，别照着它把这一行删掉。
 
 ### 导出一个函数
 
@@ -271,7 +353,90 @@ pub fn greet(name: &str) -> String {
 }
 ```
 
-`#[wasm_bindgen]` 是一个属性宏（第 12.1 章讲过，宏是“会写代码的代码”）：函数本身照常编译，宏再替它加上一层翻译——把 JavaScript 传来的值翻译成 Rust 的值，把返回的值再翻译回去。导出的函数必须是 `pub`（公开的）。不额外做任何事，下面这些类型就能直接在 Rust 和 JavaScript 之间传来传去：各种整数和小数类型、`bool`、`char`、`&str`、`String`，以及它们的 `Vec<T>` 和 `Option<T>`。唯一的例外是 `&str`：它只能当普通参数用——`Vec<String>` 和 `Option<String>` 可以，`Vec<&str>` 和 `Option<&str>` 不行。`None` 到了 JavaScript 里是 `undefined`；反过来，`undefined` 和 `null` 到了 Rust 里都是 `None`。字符串每次调用都要复制一遍、换一种编码（JavaScript 的文字和 Rust 的 `String` 把文字存成字节的办法不一样，分别是 UTF-16 和 UTF-8，第 3 章讲过），数组也是。所以要把一整段计算都交给 Rust，而不是每个元素都单独调用它一次。
+`#[wasm_bindgen]` 是一个属性宏（第 12.1 章讲过，宏是“会写代码的代码”）：函数本身照常编译，宏再替它加上一层翻译——把 JavaScript 传来的值翻译成 Rust 的值，把返回的值再翻译回去。导出的函数必须是 `pub`（公开的）。不额外做任何事，下面这些类型就能直接在 Rust 和 JavaScript 之间传来传去：各种整数和小数类型、`bool`、`char`、`&str`、`String`，以及它们的 `Vec<T>` 和 `Option<T>`。唯一的例外是 `&str`：它只能当普通参数用——参数里写 `Vec<String>` 和 `Option<String>` 可以，写 `Vec<&str>` 和 `Option<&str>` 不行。`None` 到了 JavaScript 里是 `undefined`；反过来，`undefined` 和 `null` 到了 Rust 里都是 `None`。字符串每次调用都要复制一遍、换一种编码（JavaScript 的文字和 Rust 的 `String` 把文字存成字节的办法不一样，分别是 UTF-16 和 UTF-8，第 3 章讲过），数组也是。所以要把一整段计算都交给 Rust，而不是每个元素都单独调用它一次。
+
+### 传结构体和 `Option`
+
+> **📖 名词解释**
+> - **类（class）**：把几个相关的值（叫作字段）和操作它们的函数（叫作方法）打包在一起的一种类型。
+> - **构造函数（constructor）**：造一个新对象时运行的那段代码。JavaScript 里写 `new Score(…)`，就是在调用它。
+> - **属性（property）**：对象里的一个值，写成 `score.name`。
+
+导出函数不只是收发数字和字符串。JavaScript 里装在一个对象里的几样数据，在 Rust 里就是一个结构体。给它标上 `#[wasm_bindgen]`，它就能跨过边界，到了 JavaScript 那边变成一个类。先看只用 JavaScript 写的版本：
+
+```js
+// JavaScript —— 用一个类把“名字、得分、加分”装在一起
+class Score {
+  constructor(name, points, bonus) {
+    this.name = name;
+    this.points = points;
+    this.bonus = bonus;       // 没有加分时，这里是 undefined（这里没有值）
+  }
+
+  total() {
+    return this.points + (this.bonus ?? 0);   // ??：左边是 null 或 undefined 时，改用右边的值
+  }
+}
+
+const score = new Score("Ada", 90, undefined);
+score.name = "Grace";
+console.log(score.name, score.bonus, score.total());   // Grace undefined 90
+```
+
+上面这段 JavaScript 代码做的事：`class Score { … }` 定义了一个类。`constructor`（构造函数）在用 `new Score(…)` 造新对象时运行：它收到三个值，存成这个对象的三个属性；`this` 指“正在造的这个对象”。`total()` 是一个方法。`new Score("Ada", 90, undefined)` 造出一个对象，交给变量 `score`；`score.name = "Grace"` 把名字改掉。`??` 是一个运算符：左边的值是 `null` 或 `undefined` 时，改用右边的值，所以 `total()` 把没有的加分当成 `0`。最后打印出 `Grace undefined 90`。
+
+```rust
+// Rust —— src/lib.rs：标了 #[wasm_bindgen] 的结构体，到了 JavaScript 里就是一个类
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub struct Score {
+    name: String,
+    points: f64,
+    bonus: Option<f64>,       // 没有加分就是 None
+}
+
+#[wasm_bindgen]
+impl Score {
+    #[wasm_bindgen(constructor)]                 // 让 JavaScript 能用 new Score(…) 创建它
+    pub fn new(name: String, points: f64, bonus: Option<f64>) -> Score {
+        Score { name, points, bonus }
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn name(&self) -> String {
+        self.name.clone()                        // 字符串要复制一份才能交出去
+    }
+
+    #[wasm_bindgen(setter)]
+    pub fn set_name(&mut self, name: String) {   // 名字必须以 set_ 开头，属性名就是后面的 name
+        self.name = name;
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn bonus(&self) -> Option<f64> {
+        self.bonus
+    }
+
+    pub fn total(&self) -> f64 {                 // 没有标注的普通方法
+        self.points + self.bonus.unwrap_or(0.0)
+    }
+}
+```
+
+上面这段 Rust 代码做的事：结构体 `Score` 和它下面挂着方法的 `impl` 块，都标了 `#[wasm_bindgen]`。`new` 上面的 `#[wasm_bindgen(constructor)]` 让它成为 JavaScript 那边的构造函数。标了 `getter` 的方法，变成 JavaScript 里只能读的属性；标了 `setter` 的方法，让这个属性可以改，它的名字必须以 `set_` 开头。`total` 就是普通的方法。`bonus` 的类型是 `Option<f64>`：`Some(2.5)` 到了 JavaScript 里是 `2.5`，`None` 是 `undefined`；反过来，JavaScript 传来的 `undefined` 和 `null` 都会变成 `None`。所以 JavaScript 那边可以这样用，和前面那个类几乎一样：
+
+```js
+// JavaScript —— 同样的几行代码，这一次 Score 是 Rust 写的
+import init, { Score } from "./pkg/hello_wasm.js";
+
+await init();
+const score = new Score("Ada", 90, undefined);   // 第三个参数是 undefined，Rust 那边收到 None
+score.name = "Grace";                            // 这一行调用的是 Rust 的 set_name
+console.log(score.name, score.bonus, score.total());   // Grace undefined 90
+```
+
+有两点和 JavaScript 的类不一样。第一，`#[wasm_bindgen]` 要写在三个地方：结构体上面、`impl` 上面、构造函数上面。结构体上面那个最容易漏；漏了的话，导出一个用到 `Score` 的函数时会得到一条很难懂的报错，第一行是 ``error[E0277]: the trait bound `Score: RefFromWasmAbi` is not satisfied``（本章后面的“常见错误”会讲怎样看它）。第二，`Score` 的数据在 Wasm 模块自己的内存里，JavaScript 那边的 `score` 只是一个指向它的句柄：每次读 `score.name`，Rust 都要把字符串复制一份交过去。
 
 ### 对象和回调函数
 
@@ -364,7 +529,197 @@ pub fn setup() {
 
 两条经验。先测量：做繁重计算时，用 Wasm 运行的 Rust 通常比 JavaScript 快，但不是样样都快。还要让模块保持小：`.wasm` 文件和脚本一样是要下载的，每加一个依赖，它就变大一点。
 
-> 📌 **另请参阅：** [第 14.1 章 — 测试](ch14-1-testing.md) 讲 `cargo test`，不用浏览器就能测试 `luhn_valid` 这样的函数；[第 15.1 章 — JS 开发者必备的 crate](ch15-1-essential-crates-for-javascript-developers.md) 讲 `serde`；[第 15.2 章 — 逐步采用的策略](ch15-2-incremental-adoption-strategy.md) 讲怎样把一个 Wasm 模块放进已有的项目。The Rust and WebAssembly book（https://rustwasm.github.io/docs/book/）是官方指南，不过写这本书的时候，它的网站上写着它已经不再维护了。
+### 常见错误
+
+**错误一：以为加上 `unsafe`，就能绕过借用检查。** 想同时改一个数组的两半，编译器报 `E0499`，因为第 7 章讲过：同一时刻只能有一个可变引用。有的读者会想：“`unsafe` 不是关掉检查吗？”于是这样写：
+
+```rust,ignore
+// Rust —— ❌ unsafe 关不掉借用检查
+fn main() {
+    let mut scores = [10, 20, 30, 40];
+    unsafe {
+        let left = &mut scores[..2];
+        let right = &mut scores[2..];
+        left[0] += 1;
+        right[0] += 1;
+    }
+    println!("{scores:?}");
+}
+```
+
+编译器给出两段话：
+
+```text
+warning: unnecessary `unsafe` block
+ --> src/main.rs:4:5
+  |
+4 |     unsafe {
+  |     ^^^^^^ unnecessary `unsafe` block
+  |
+  = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default
+
+error[E0499]: cannot borrow `scores` as mutable more than once at a time
+ --> src/main.rs:6:26
+  |
+5 |         let left = &mut scores[..2];
+  |                         ------ first mutable borrow occurs here
+6 |         let right = &mut scores[2..];
+  |                          ^^^^^^ second mutable borrow occurs here
+7 |         left[0] += 1;
+  |         ------- first borrow later used here
+  |
+  = help: use `.split_at_mut(position)` to obtain two mutable non-overlapping sub-slices
+```
+
+不用全读，只看两个地方。开头那条警告里的 ``unnecessary `unsafe` block``（多余的 `unsafe` 块）在说：这个块里没有任何需要 `unsafe` 的操作。后面的报错，两个箭头指着第 5 行和第 6 行的 `scores`：同一个 `scores` 同时被可变引用了两次。`unsafe` 只放开本章开头列的四类操作，借用检查照做，所以该报的 `E0499` 一个字都没少。
+
+怎样改：标准库里现成就有 `split_at_mut`，它就是前面讲的“安全函数包着一小块 unsafe”。用它，一行 `unsafe` 都不用写：
+
+```rust
+// Rust —— ✅ 用标准库的 split_at_mut，把数组分成都能改的两半
+fn main() {
+    let mut scores = [10, 20, 30, 40];
+    let (left, right) = scores.split_at_mut(2);   // 从下标 2 处分开
+    left[0] += 1;
+    right[0] += 1;
+    println!("{scores:?}");                       // [11, 20, 31, 40]
+}
+```
+
+**错误二：结构体上面漏了 `#[wasm_bindgen]`。** 导出一个用到结构体的函数时，很容易只记得给函数加属性：
+
+```rust,ignore
+// Rust —— ❌ 函数标了 #[wasm_bindgen]，结构体没标
+use wasm_bindgen::prelude::*;
+
+pub struct Player {
+    name: String,
+    level: u32,
+}
+
+#[wasm_bindgen]
+pub fn describe(player: &Player) -> String {
+    format!("{} (level {})", player.name, player.level)
+}
+```
+
+报错里全是看不懂的名词，没关系，只看箭头（下面只摘了第一条报错）：
+
+```text
+error[E0277]: the trait bound `Player: RefFromWasmAbi` is not satisfied
+ --> src/lib.rs:9:1
+  |
+9 | #[wasm_bindgen]
+  | ^^^^^^^^^^^^^^^ unsatisfied trait bound
+  |
+help: the trait `RefFromWasmAbi` is not implemented for `Player`
+ --> src/lib.rs:4:1
+  |
+4 | pub struct Player {
+  | ^^^^^^^^^^^^^^^^^
+  = help: the following other types implement trait `RefFromWasmAbi`:
+            JsNullable<T>
+            JsOption<T>
+            JsValue
+            Undefined
+            [MaybeUninit<f32>]
+            [MaybeUninit<f64>]
+            [MaybeUninit<i16>]
+            [MaybeUninit<i32>]
+          and 22 others
+  = note: this error originates in the attribute macro `wasm_bindgen` (in Nightly builds, run with -Z macro-backtrace for more info)
+```
+
+两个箭头，一个指着第 9 行的 `#[wasm_bindgen]`，一个指着第 4 行的 `pub struct Player`，把这两行连起来读就是原因。`E0277` 是第 6 章见过的那类错误：一个类型没有实现某个 trait（能力清单）。这里缺的是 `RefFromWasmAbi`，可以理解成“把跨过边界传来的值，借给函数当 `Player` 用”的能力。编译器还会在第 10 行的参数 `player` 上再报一次一模一样的错。
+
+为什么会这样：函数上的 `#[wasm_bindgen]` 会检查函数用到的每一种类型，给每一种都准备好“怎样翻译”的代码。整数、字符串、`Option` 它天生就认识；你自己定义的结构体，要靠结构体上面的 `#[wasm_bindgen]` 才知道该怎么翻译。少了那一个，`Player` 就成了一种“不会翻译”的类型。
+
+怎样改：给结构体和 `impl` 都标上，再给它一个构造函数，JavaScript 那边才能用 `new Player(…)` 造出来：
+
+```rust
+// Rust —— ✅ 结构体和 impl 也标上 #[wasm_bindgen]
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub struct Player {
+    name: String,
+    level: u32,
+}
+
+#[wasm_bindgen]
+impl Player {
+    #[wasm_bindgen(constructor)]
+    pub fn new(name: String, level: u32) -> Player {
+        Player { name, level }
+    }
+}
+
+#[wasm_bindgen]
+pub fn describe(player: &Player) -> String {
+    format!("{} (level {})", player.name, player.level)
+}
+```
+
+在 JavaScript 那边，`describe(new Player("Ada", 7))` 得到 `"Ada (level 7)"`。另外还有一个一眼就懂的报错：`error: can only #[wasm_bindgen] public functions`，意思是导出的函数忘了写 `pub`。
+
+### 深入一点
+
+> **💡 生活比喻**
+> 餐厅的厨师长把一道菜的做法写成卡片，交给厨师。卡片上写着：“这道菜要用明火。开火之前，先确认油烟机开着。”卡片本身不是危险动作，它是一张提醒单；真正危险的，是厨师开火的那一下。细心的厨师会把“开火”这一步单独圈出来，在旁边写上“为什么这时候开火是安全的”，而不是把整张卡片都圈起来。
+>
+> 对应到程序里：卡片是 `unsafe fn`，它提醒调用的人“有些条件要你来保证”；圈出来的“开火”，是函数体里的 `unsafe { }`；旁边的说明，是紧挨着 `unsafe { }` 的那行注释。
+
+本章前面出现过这样的写法：`unsafe fn get_unchecked` 的函数体里，又包着一层 `unsafe { }`。两个 `unsafe` 叠在一起，看着多余，其实各有各的用处。
+
+- **`unsafe fn`** 写在函数的定义上，是说给调用的人听的：“调用我之前，你要先保证一些事。”所以调用它的那一行，也必须写在 `unsafe { }` 里。
+- **`unsafe { }`** 写在函数体里，是把危险的那几行圈出来。2021 版次里，`unsafe fn` 的函数体本来就自动算作一个 `unsafe` 块，这一层可以省；但写上更好，因为危险的操作在哪一行、它为什么安全，一眼就能看到。
+
+下面是一个推荐的写法。它用的还是“可能为空的指针”，只是把危险的一步挪进了一个 `unsafe fn`，好让三种 `unsafe` 各就各位：
+
+```rust
+// Rust —— 推荐的写法：unsafe fn 里也写上 unsafe { }，旁边写明它为什么安全
+unsafe fn double_at(pointer: *const i32) -> i32 {
+    // SAFETY: 调用者保证 pointer 不是空的，而且指向一个还活着的 i32
+    unsafe { *pointer * 2 }
+}
+
+fn doubled(pointer: *const i32) -> Option<i32> {
+    if pointer.is_null() {
+        return None;
+    }
+    Some(unsafe { double_at(pointer) })     // 调用 unsafe fn 的人，也要写 unsafe { }
+}
+
+fn main() {
+    let score = 21;
+    let present: *const i32 = &score;
+    let missing: *const i32 = std::ptr::null();
+    println!("{:?} {:?}", doubled(present), doubled(missing));   // Some(42) None
+}
+```
+
+上面这段 Rust 代码做的事：`double_at` 自己不检查指针，它把“指针不是空的、指向的值还活着”写成条件，交给调用的人保证。兑现这个条件的是 `doubled`：它先检查 `is_null()`，再在 `unsafe { }` 里调用。以 `SAFETY` 开头的注释是 Rust 社区的习惯写法（这个英文单词的意思是“安全性”），专门用来说明“这段 unsafe 代码为什么是安全的”。写它的时候，要说出这段代码依赖的前提；说不出来，多半是还没检查够。
+
+到了 2024 版次，这一层 `unsafe { }` 就得写上了：`unsafe fn` 的函数体不再自动算作 `unsafe` 块，省掉它编译器会警告。把上面 `double_at` 里的 `unsafe { }` 去掉，在 2024 版次下编译，得到的就是下面这条警告（只摘了主要的部分；行号是按这个函数单独放在 `main.rs` 开头时算的，照上面那段完整代码去改，你看到的会是第 4 行和第 2 行）：
+
+```text
+warning[E0133]: dereference of raw pointer is unsafe and requires unsafe block
+ --> src/main.rs:2:5
+  |
+2 |     *pointer * 2
+  |     ^^^^^^^^ dereference of raw pointer
+  |
+  = note: raw pointers may be null, dangling or unaligned; they can violate aliasing rules and cause data races: all of these are undefined behavior
+note: an unsafe function restricts its caller, but its body is safe by default
+ --> src/main.rs:1:1
+  |
+1 | unsafe fn double_at(pointer: *const i32) -> i32 {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+其中这一句：`an unsafe function restricts its caller, but its body is safe by default`（`unsafe` 函数约束的是调用的人，它的函数体默认是安全的），正好就是上面讲的分工。所以不管你用哪个版次，都建议照上面的样子，把这一层 `unsafe { }` 写上。
+
+> 📌 **另请参阅：** [第 14.1 章 — 测试](ch14-1-testing.md) 讲 `cargo test`，不用浏览器就能测试 `luhn_valid` 这样的函数；[第 15.1 章 — JS 开发者必备的 crate](ch15-1-essential-crates-for-javascript-developers.md) 讲 `serde`；[第 15.2 章 — 逐步采用的策略](ch15-2-incremental-adoption-strategy.md) 讲怎样把一个 Wasm 模块放进已有的项目。《Rust and WebAssembly》（https://rustwasm.github.io/docs/book/）这本书是官方指南，不过写这本书的时候，它的网站上写着它已经不再维护了。
 
 ---
 
@@ -377,7 +732,7 @@ pub fn setup() {
 
 1. 给这个函数起的 JavaScript 名字是 `luhnValid`。
 2. 跳过所有不是数字的字符：`char::to_digit` 会把结果装在 `Option` 里，不是数字就是 `None`。
-3. 不要另外申请内存：用 `chars().rev()` 从右往左走一遍这个 `&str`。
+3. 不要另外申请内存（不要新建 `Vec` 或 `String` 来存这些数字）：用 `chars().rev()` 从右往左走一遍这个 `&str`。
 
 <details>
 <summary>🔑 参考答案</summary>
@@ -404,9 +759,99 @@ pub fn luhn_valid(number: &str) -> bool {
 }
 ```
 
-这份答案做的事：`chars().rev()` 从最后一个字符往前走，`to_digit(10)` 把数字字符变成数字，不是数字就跳过。`double` 是一个开关，每走一位翻转一次，所以每隔一位就加倍一次。最后 `digits > 0` 检查“至少有一位数字”，`sum % 10 == 0` 检查“和以 `0` 结尾”。
+这份答案做的事：`chars()` 把号码拆成一个一个字符；`filter_map` 配合 `to_digit(10)` 把数字字符变成数字，不是数字就跳过；最后的 `.rev()` 让它从最后一个往前走。`double` 是一个开关，每走一位翻转一次，所以每隔一位就加倍一次。最后 `digits > 0` 检查“至少有一位数字”，`sum % 10 == 0` 检查“和以 `0` 结尾”。
 
 **关键要点**：一个只处理 `&str` 的纯函数（只看传进来的参数，不碰外面的东西），就是普通的 Rust；有了 `#[wasm_bindgen]` 和一个 `js_name`，网页就能调用它。在那里，`luhnValid("4242 4242 4242 4243")` 得到 `false`。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：给不检查下标的函数写一个安全包装</strong>（点击展开）</summary>
+
+**挑战**：下面的 `swap_unchecked` 能互换一个数组里两个位置上的值，但它不检查下标有没有越界。请给它写一个安全的包装函数：两个下标都在范围内才互换，并且返回 `true`；有一个越界就什么都不做，返回 `false`。
+
+```rust,ignore
+// Rust —— 起始代码：swap_unchecked 假定 a 和 b 都没有越界
+unsafe fn swap_unchecked(values: &mut [i32], a: usize, b: usize) {
+    // SAFETY: 调用者保证 a 和 b 都没有越界，所以这两个地址上各有一个有效的 i32
+    unsafe { std::ptr::swap(values.as_mut_ptr().add(a), values.as_mut_ptr().add(b)) }   // 互换这两个地址上的值
+}
+
+fn main() {
+    let mut scores = [10, 20, 30, 40];
+    // 在这里调用你写的函数
+}
+```
+
+1. 函数的名字是 `swap`，签名是 `fn swap(values: &mut [i32], a: usize, b: usize) -> bool`。
+2. 调用 `swap_unchecked` 之前，先检查 `a` 和 `b` 都小于 `values.len()`；有一个越界就返回 `false`。
+3. 调用要放在 `unsafe { }` 里，上面加一行以 `// SAFETY:` 开头的注释，写明它为什么安全。
+4. 在 `main` 里调用两次：`swap(&mut scores, 0, 3)` 和 `swap(&mut scores, 1, 9)`，把两次的返回值各打印一行，再打印 `scores`。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+// Rust —— 检查在外面，unsafe 只包住那一次调用
+unsafe fn swap_unchecked(values: &mut [i32], a: usize, b: usize) {
+    // SAFETY: 调用者保证 a 和 b 都没有越界，所以这两个地址上各有一个有效的 i32
+    unsafe { std::ptr::swap(values.as_mut_ptr().add(a), values.as_mut_ptr().add(b)) }
+}
+
+fn swap(values: &mut [i32], a: usize, b: usize) -> bool {
+    if a >= values.len() || b >= values.len() {
+        return false;                 // 有一个越界：什么都不做
+    }
+    // SAFETY: 上面检查过 a 和 b 都在范围内，所以这两个地址上各有一个有效的 i32
+    unsafe { swap_unchecked(values, a, b) };
+    true
+}
+
+fn main() {
+    let mut scores = [10, 20, 30, 40];
+    println!("{}", swap(&mut scores, 0, 3));     // true
+    println!("{}", swap(&mut scores, 1, 9));     // false
+    println!("{scores:?}");                      // [40, 20, 30, 10]
+}
+```
+
+这份答案做的事：`swap` 是安全函数，谁来调用都不会出事，因为越界的情况在进 `unsafe` 之前就返回了。`swap` 里那行 `SAFETY` 注释说出了这次调用依赖的前提，而兑现这个前提的正是它上面那个 `if`。`swap_unchecked` 里那一层 `unsafe { }` 照的是“深入一点”推荐的写法：旁边的注释写明调用的人要保证什么。注意 `swap(&mut scores, 1, 9)` 返回 `false`，这一次数组没有被改动。
+
+**关键要点**：安全包装的套路是固定的：先在 `unsafe` 外面检查所有条件，再用很短的 `unsafe { }` 调用那个 unsafe 函数，并在旁边写明它为什么安全。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：导出一个可能“没有结果”的函数</strong>（点击展开）</summary>
+
+**挑战**：导出一个函数，让 JavaScript 这样调用：`firstWordStarting("rust is fun", "i")` 得到 `"is"`，`firstWordStarting("rust is fun", "z")` 得到 `undefined`（一个也没找到）。
+
+1. Rust 函数的名字是 `first_word_starting`，JavaScript 那边的名字是 `firstWordStarting`。
+2. 它收两个参数：`sentence: &str` 和 `letter: &str`，返回 `Option<String>`。
+3. 找不到时不要 panic，也不要返回空字符串，而是返回 `None`。
+4. 提示：`split(' ')` 把一句话按空格拆成一个个单词，得到一个迭代器（第 12 章的传送带）；`find`（第 12 章）取出第一个满足条件的元素，得到 `Option<&str>`；`starts_with` 判断一个字符串是不是以某个内容开头；`map` 把取出的单词变成 `String`。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+// Rust —— 一个返回 Option<String> 的导出函数
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen(js_name = "firstWordStarting")]
+pub fn first_word_starting(sentence: &str, letter: &str) -> Option<String> {
+    sentence
+        .split(' ')                              // 一个个单词
+        .find(|word| word.starts_with(letter))   // 第一个以 letter 开头的
+        .map(|word| word.to_string())            // &str 要变成 String 才能交出去
+}
+```
+
+这份答案做的事：`split(' ')` 把句子拆开，`find` 取出第一个以 `letter` 开头的单词，找不到就是 `None`。`find` 给的是 `Option<&str>`，而能交给 JavaScript 的是 `Option<String>`（本章前面讲过，`Option<&str>` 不行），所以用 `map` 把单词变成 `String`。返回类型是 `Option<String>`，所以 `None` 到了 JavaScript 那边就是 `undefined`。
+
+**关键要点**：`Option<T>` 是跨边界表示“可能没有”的办法：Rust 这边返回 `None`，JavaScript 那边收到 `undefined`，谁都不用抛出异常。
 
 </details>
 </details>

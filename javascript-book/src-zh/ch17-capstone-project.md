@@ -24,7 +24,7 @@
 > - **base62**：六十二进制，一种用 62 个字符（`0`–`9`、`a`–`z`、`A`–`Z`）写数字的办法，这里用来生成短码。
 > - **测试（test）**：一段自动检查代码有没有做对的小程序。`tower::ServiceExt::oneshot` 是测试里用来“把一条请求直接交给路由器”的工具。
 
-这是全书的最后一章，前面学过的东西这里几乎全用上了。你要做一个短链接服务：它把一条长网址存起来，配一个短码；有人访问这个短码，它就让浏览器跳到那条长网址去，同时数一数这种事发生了多少次。它开放三个端点：`POST /links` 新建一条链接，`GET /{id}` 重定向到这条链接，`GET /stats/{id}` 把这条链接连同访问次数一起返回。我们先看用 Express 写的版本，再一步一步用 Rust 和 axum 重做一遍，最后加上测试。
+这一章是全书的大总结，前面学过的东西这里几乎全用上了。你要做一个短链接服务：它把一条长网址存起来，配一个短码；有人访问这个短码，它就让浏览器跳到那条长网址去，同时数一数这种事发生了多少次。它开放三个端点：`POST /links` 新建一条链接，`GET /{id}` 重定向到这条链接，`GET /stats/{id}` 把这条链接连同访问次数一起返回。我们先看用 Express 写的版本，再一步一步用 Rust 和 axum 重做一遍，最后加上测试。
 
 ### Express 版本
 
@@ -115,9 +115,9 @@ Node 在一个线程（第 13 章讲过：程序里一条独立干活的流水�
 > - **数据模型（data model）**：程序里用来表示一样东西的类型，比如“一条链接有哪几项数据”。
 > - **对象字面量（object literal）**：JavaScript 里现写出来的一个对象，像 `{ id: "0", visits: 0 }` 这样，用花括号把内容直接写出来。
 > - **序列化 / 反序列化（serialize / deserialize）**：把东西打包成文字（这里是 JSON），方便发送和保存；拆包还原。
-> - **`#[derive(…)]`（派生宏）**：写在类型上方的一个标注，意思是“编译器，请替我把这部分代码写出来”。
+> - **`#[derive(…)]`（派生宏）**：写在类型上方的一个属性，意思是“编译器，请替我把这部分代码写出来”。
 > - **`cargo add`**：往 `Cargo.toml` 里加一个依赖的命令。
-> - **features**：一个 crate 里可以单独打开的功能。`--features full` 是“全部打开”；`--features derive`、`--features util` 是只打开名字叫 `derive`、`util` 的那一项。
+> - **features**：一个 crate 里可以单独打开的功能。`--features derive`、`--features util` 是只打开名字叫 `derive`、`util` 的那一项；`--features full` 打开的是 tokio 里名字叫 `full` 的那一项，它的意思是“tokio 的功能全部打开”。
 
 ### 第 1 步：创建项目
 
@@ -159,6 +159,8 @@ tower = { version = "0.5", features = ["util"] }
 > 短码像排队时拿到的号码牌，只是牌上的“数字”不用十种符号，而用六十二种。十进制是一位上先写 0 到 9，写满了就进一位；六十二进制是一位上先写 0 到 9，再写 a 到 z，再写 A 到 Z，六十二个都用满了才进一位。所以编号 61 的牌子写成 `Z`，编号 62 的写成 `10`。
 >
 > 对应到程序里：号码牌是 `encode` 算出来的短码；每一位用 `number % 62` 从 `ALPHABET` 里挑字符；算完一位把它去掉、轮到高一位，就是 `number /= 62`。
+
+想先看它跑起来的样子：把 `src/main.rs` 里原来的内容全部删掉，粘进下面这一整块，运行 `cargo run`。末尾 `main` 里三行 `println!` 打印的结果，写在注释里。
 
 ```rust
 // Rust —— 数据模型：链接、错误和短码
@@ -223,6 +225,65 @@ fn main() {
 - `ApiError` 是一个枚举，每一种可能出的错对应一个变体（第 6 章讲过）。`thiserror` 替它实现了 `Display`（一个规定“怎么把这个值写成文字”的 trait），所以 `error.to_string()` 得到的就是它 `#[error]` 属性里写的那句话（第 9 章讲过）。
 - `IntoResponse` 是 axum 的一个 trait，意思是“能变成一条 HTTP 响应”。处理函数可以返回任何实现了它的东西：`Json(value)` 会序列化成 JSON，`(StatusCode, body)` 会带上状态码，`Result<T, E>` 则用 `T` 来回答，或者用 `E` 生成的响应来回答（`E` 也要实现这个 trait）。所以返回 `Result<Json<Link>, ApiError>` 的处理函数不需要 `try`/`catch`（JavaScript 里把可能出错的代码包起来、出错时转去处理的写法）：`?` 替你选分支。
 - `encode` 用 `number % 62` 取出最后一位，再用 `number /= 62` 把它去掉，所以数位是“最后一位先出来”的；`reverse` 和 `collect` 把它们变成一个 `String`（第 12 章讲过）。三个字符就够表示 62³ = 238,328 个短码。
+
+### 解码：把短码变回编号
+
+`encode` 是把编号写成短码。反过来，把短码读回编号，叫**解码**（decode）。它像读一个多位数：看到 `10`，先读到 1，心里记下 1；再读到 0，把心里的数乘以进制（这里是 62）、加上 0，得 62。解码还能帮你认短码：访问 `/a-` 这样的地址时，短码是客户端想写什么就写什么的，照样会进到处理函数；用 `decode` 读一遍，就知道里面有没有不该有的字符（本章最后“接下来往哪儿走”里的第二个点子用得上它）。先看 JavaScript 的写法。
+
+```js
+// JavaScript —— 把短码变回编号
+const ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";   // 和 server.mjs 里的同一个字母表；这里再写一遍，这一段才能单独运行
+
+function decode(code) {
+  let number = 0;
+  for (const ch of code) {                  // 一个字符一个字符地走
+    number = number * 62 + ALPHABET.indexOf(ch);
+  }
+  return number;
+}
+
+for (const code of ["0", "Z", "10", "3d7", "1000"]) {
+  console.log(code, "→", decode(code));
+}
+console.log(decode("a-"));                   // 619 —— "-" 不在字母表里，却没有报错，答案悄悄错了
+```
+
+上面这段 JavaScript 代码做的事：`decode` 从 0 开始，用 `for (const ch of code)` 把短码一个字符一个字符地走一遍。每走到一个字符，就用 `ALPHABET.indexOf(ch)` 查出它在字母表里排第几（从 0 数起），再让 `number` 变成“原来的 62 倍，加上这个序号”。后面的循环打印出五个短码的编号。`indexOf` 有个坑：查不到时不报错，而是给 `-1`，于是 `"a-"` 被算成了 10 × 62 − 1 = 619，一个看着挺像样、其实不对的数。
+
+Rust 的写法只在“查不到字符”这一处不同：不给 `-1`，而是明明白白地说“没有”。下面这一块用不到 axum，粘进 Rust Playground（简介里介绍过）也能运行。
+
+```rust
+// Rust —— 把短码变回编号
+const ALPHABET: &str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+fn decode(code: &str) -> Option<usize> {
+    let mut number = 0;
+    for ch in code.chars() {                      // 一个字符一个字符地走
+        let digit = ALPHABET.find(ch)?;           // 字母表里没有这个字符：find 给 None，? 把 None 交出去（第 6.1 章）
+        number = number * 62 + digit;
+    }
+    Some(number)
+}
+
+fn main() {
+    for code in ["0", "Z", "10", "3d7", "1000"] {
+        println!("{code} → {:?}", decode(code));  // 依次打印下面五行
+    }
+    // 0 → Some(0)
+    // Z → Some(61)
+    // 10 → Some(62)
+    // 3d7 → Some(12345)
+    // 1000 → Some(238328)
+    println!("{:?}", decode("a-"));               // None
+}
+```
+
+对照着看：
+
+- JavaScript 的 `indexOf` 查不到时给 `-1`，后面的计算照旧往下做；Rust 的 `find` 查不到时给 `None`（第 6 章的 `Option`），`?` 立刻让函数返回 `None`（第 6.1 章讲过）。所以 `decode` 的返回类型是 `Option<usize>`：调用的人拿到 `None`，就没法把它当成数字接着算。
+- `Some(0)`、`None` 是 `{:?}` 打印出来的样子（第 3 章讲过）。要取出里面的数字，用 `match` 或 `if let`（第 6 章）。
+- 五行编号顺带回答了“每种长度的短码有几个”：一位短码从 `0` 到 `Z`，共 62 个；`10` 是第一个两位短码（编号 62）；`1000` 是第一个四位短码，编号是 62³ = 238,328。所以不超过三位的短码一共有 238,328 个，和第 2 步算的一样。
+- `number * 62` 在短码特别长时会溢出（第 3 章讲过：调试构建里程序会 panic）。想稳当，先把 `let mut number = 0;` 改成 `let mut number = 0usize;`，再把那一行换成 `number = number.checked_mul(62)?.checked_add(digit)?;`：装不下时它们给 `None`，`?` 照样把它交出去。（要先写明 `usize`，是因为 `number` 还没参与过运算，编译器不知道它是哪种整数，也就找不到 `checked_mul` 这个方法。）
 
 ### 第 3 步：完整的服务
 
@@ -407,6 +468,14 @@ mod tests {
 
 **路由器和 `main`**：`Router::new().route(path, method(handler))` 就是 axum 版的 `app.get` 和 `app.post`：`post(create_link)` 给 `POST` 请求登记一个处理函数，`get(redirect)` 给 `GET` 请求登记一个。在 axum 0.8 里，路径参数写成 `{id}`：`/{id}` 能匹配 `/0`，而 `/stats/0` 有两段路径，只会匹配 `/stats/{id}`。`with_state(store)` 把存储交给路由器；`app()` 写成一个函数，是为了让每个测试都从一张空表开始。`main` 是 `async` 的，因为 `TcpListener::bind` 和 `axum::serve` 都是：`bind` 打开 3000 端口，`serve` 不停地回答请求，直到你按 Ctrl+C（同时按 Ctrl 键和 C 键）停掉它。
 
+第一次做这个项目，把四步连起来的顺序是这样的：
+
+1. 第 1 步的八条命令：建项目、进入项目目录、添加依赖。
+2. 把 `src/main.rs` 里原来的内容全部删掉，粘进上面这一整块代码。注意第 2 步那一块是单独的演示，它自己也带一个 `fn main`；这一块才是完整的 `src/main.rs`，两块不能接在同一个文件里。
+3. `cargo run`。第一次要把依赖都编译一遍，得等一会儿；编译完它打印 `listening on …`，然后光标停住不动，不回到命令提示符。这不是死机，是服务正在等着接请求。
+4. 再开一个终端窗口发请求。`curl` 不需要在项目目录里运行，只有 `cargo` 命令需要在。
+5. 回到第一个窗口按 Ctrl+C，服务才停下、回到命令提示符。以后每改一次代码，都要先这样停掉旧的服务，再 `cargo run`。
+
 用 `cargo run` 启动它（它会打印 `listening on http://127.0.0.1:3000`），让它一直运行，再开第二个终端来试试这个服务（响应头省略了一部分）：
 
 ```bash
@@ -421,6 +490,89 @@ $ curl http://127.0.0.1:3000/stats/0
 ```
 
 `curl` 的几个选项：`-i` 让它把响应头也打印出来，`-X POST` 指定用 `POST` 方法，`-H` 加一条请求头，`-d` 后面跟的就是请求正文。三次请求，依次是：新建链接，得到 `201`；访问 `/0`，得到 `307` 和长网址；查 `/stats/0`，访问次数变成了 1。
+
+### 再加一个端点：访问最多的链接
+
+三个端点都通了，再加第四个练手：`GET /top`，回访问次数最多的三条链接。它和前三个有两处不同：回答的是一个列表，而且要先排序。
+
+> **💡 生活比喻**
+> 老板要看一眼登记簿，排出访问最多的三条。工作人员进那间一次只能进一个人的房间，把登记簿上的每一行抄到自己的纸上，马上出来、还钥匙。排名是在他自己的桌子上做的，不占着房间。
+>
+> 对应到程序里：抄在纸上的名单是一个装着链接副本的列表；进房间、还钥匙是 `lock()` 和放开锁；在自己的桌子上排名是 `sort_by`。
+
+先看 Express 版，把下面几行加进 `server.mjs`。放在哪儿有讲究：要放在 `app.get("/:id", …)` 那一段之前。Express 按登记的先后顺序找路由，`/:id` 登记在前面，`/top` 就会被当成一个短码，回 `404`。
+
+```js
+// JavaScript —— 再加一个端点：访问次数最多的三条链接
+app.get("/top", (req, res) => {
+  const top = [...links.values()]            // 把表里所有的链接摊开，装进一个数组
+    .sort((a, b) => b.visits - a.visits)     // 访问次数多的排前面
+    .slice(0, 3);                            // 只要前三个
+  res.json(top);                             // 回一个 JSON 数组，状态码是 200
+});
+```
+
+上面这段 JavaScript 代码做的事：`links.values()` 是表里所有的链接，前面的 `...` 是展开运算符（第 7 章见过），把它们摊开、装进一个新数组。`.slice(0, 3)` 取出前三个。
+
+中间那一步 `.sort(…)` 给这个数组排序。括号里的箭头函数是排序规则：它每次拿到两个元素 `a` 和 `b`，回一个数；回正数，`a` 就排到 `b` 后面，回负数，`a` 就排在前面。所以 `b.visits - a.visits` 的意思就是“访问次数多的排前面”。最后 `res.json(top)` 把这个数组变成 JSON 回给客户端：三条链接的访问次数分别是 5、2、9 时，回的是 `[{"id":"2",…},{"id":"0",…},{"id":"1",…}]`。
+
+Rust 版把同样的三步写进一个处理函数。下面这一块可以单独运行：`main` 先往表里放进三条链接，再直接调用处理函数，看它回什么。
+
+```rust
+// Rust —— 再加一个处理函数：访问次数最多的三条链接
+use axum::{extract::State, Json};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Serialize)]
+struct Link {
+    id: String,
+    target: String,
+    visits: u64,
+}
+
+type Store = Arc<Mutex<HashMap<String, Link>>>;
+
+async fn top(State(store): State<Store>) -> Json<Vec<Link>> {
+    let mut all: Vec<Link> = store.lock().unwrap().values().cloned().collect();   // 上锁，把每条链接各复制一份；这一行结束时锁就放开了
+    all.sort_by(|a, b| b.visits.cmp(&a.visits));                                 // 访问次数多的排前面
+    // all.sort_by(|a, b| b.visits - a.visits);                                  // ❌ error[E0308]（类型对不上）：照抄 JavaScript 的写法编译不过，expected `Ordering`, found `u64`
+    all.truncate(3);                                                             // 只要前三个
+    Json(all)
+}
+
+#[tokio::main]
+async fn main() {
+    let mut links = HashMap::new();
+    for (id, target, visits) in [
+        ("0", "https://www.rust-lang.org", 5),
+        ("1", "https://docs.rs", 2),
+        ("2", "https://crates.io", 9),
+    ] {
+        links.insert(id.to_string(), Link { id: id.to_string(), target: target.to_string(), visits });
+    }
+    let Json(list) = top(State(Arc::new(Mutex::new(links)))).await;              // 处理函数就是普通的 async 函数，不开服务也能直接调用；左边的 Json(list) 把结果从包装里拆出来
+    println!("{}", serde_json::to_string(&list).unwrap());
+    // [{"id":"2","target":"https://crates.io","visits":9},{"id":"0","target":"https://www.rust-lang.org","visits":5},{"id":"1","target":"https://docs.rs","visits":2}]（上一行打印的结果）
+}
+```
+
+对照着看：
+
+- `[...links.values()]` 对应 `values().cloned().collect()`。Rust 的 `values()` 一次只交出一条链接，要用 `collect` 把它们收进一个 `Vec`（第 12 章）。表里的链接归表所有，不能搬走，所以 `cloned()` 先给每一条做一个副本。拿到的守卫（第 13 章）没有交给任何变量，这一行一结束它就被丢弃，锁就放开了。
+- `.sort((a, b) => …)` 对应 `sort_by`。JavaScript 的排序规则回的是“数字的正负”；Rust 的 `sort_by` 要的是 `Ordering`，也就是比大小的三种结果：`Less`（小）、`Equal`（相等）、`Greater`（大）。数字自带的 `cmp` 方法给出的正是这三种之一，所以写成 `b.visits.cmp(&a.visits)`（第 12 章提过一句）。
+- `.slice(0, 3)` 对应 `truncate(3)`：从第 4 个起全部丢掉。
+- `Json<Vec<Link>>` 会变成一个 JSON 数组，和 `res.json(top)` 发出去的格式一样。
+
+把它接进服务只要两处：只把 `top` 这一个函数抄进 `src/main.rs`（放在 `stats` 后面；`Link` 和 `Store` 你的文件里已经有了），再在 `app()` 里加一行 `.route("/top", get(top))`（axum 不看登记的先后：一字不差的路由 `/top` 比带参数的 `/{id}` 优先，这一行写在前写在后都行）。重新 `cargo run`，照前面的办法建两条链接（目标分别是 `https://www.rust-lang.org` 和 `https://docs.rs`），访问 `/0` 两次、`/1` 一次，然后：
+
+```bash
+$ curl http://127.0.0.1:3000/top
+[{"id":"0","target":"https://www.rust-lang.org","visits":2},{"id":"1","target":"https://docs.rs","visits":1}]
+```
+
+排在前面的正是访问了两次的那条。表里的链接不到三条时，`truncate` 什么都不丢，有几条回几条。
 
 ### 第 4 步：测试
 
@@ -449,7 +601,106 @@ test tests::errors_carry_a_status_and_a_message ... ok
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 ```
 
-每个测试后面跟着 `ok`，最后一行的 `3 passed` 表示三个测试全部通过。
+每个测试后面跟着 `ok`，最后一行的 `3 passed` 表示三个测试全部通过。三个名字的先后顺序每次可能不一样，不用管。
+
+### 常见错误
+
+这一章的代码长，报错看起来也比前面几章吓人。跑不起来的时候，先对照下面三个。
+
+**把第 2 步和第 3 步的代码拼在了一个文件里。** 两块代码各自带一个 `fn main`，也各自定义了 `Link`、`encode` 这些名字。拼在一起运行 `cargo run`，会一下子报出 11 个错，最后一个长这样：
+
+```text
+error[E0428]: the name `main` is defined multiple times
+   --> src/main.rs:150:7
+    |
+ 49 | fn main() {
+    | --------- previous definition of the value `main` here
+...
+150 | async fn main() {
+    |       ^^^^^^^^^ `main` redefined here
+    |
+    = note: `main` must be defined only once in the value namespace of this module
+
+error: could not compile `url-shortener` (bin "url-shortener") due to 11 previous errors
+```
+
+行号是两块代码首尾相接、中间不空行时的，你的可能差一两行，不用管。只看两处：第一行的 `E0428`，意思是“同一个名字定义了两次”；横线和箭头标出来的两条注解，说的是“上一次定义在这里”“又定义了一次在这里”。别的 10 个错说的都是这件事，只是名字换成了 `ALPHABET`、`encode`、`Link` 等；其中 5 个的编号是 `E0252`，说的是两块代码里的 `use` 把同一个名字引进了两次。所以不用去改哪一行：回到上面“把四步连起来”的第 2 条，让 `src/main.rs` 里只留第 3 步那一整块。
+
+**`Json` 没有放在最后一个参数上。** 把 `create_link` 的两个参数调换顺序，编译器报的是：
+
+```text
+error[E0277]: the trait bound `fn(Json<CreateLink>, State<Arc<_>>) -> _ {create_link}: Handler<_, _>` is not satisfied
+   --> src/main.rs:87:31
+    |
+ 87 |         .route("/links", post(create_link))
+    |                          ---- ^^^^^^^^^^^ the trait `Handler<_, _>` is not implemented for fn item `fn(Json<CreateLink>, State<Arc<Mutex<_>>>) -> _ {create_link}`
+    |                          |
+    |                          required by a bound introduced by this call
+    |
+    = note: Consider using `#[axum::debug_handler]` to improve the error message
+```
+
+这段话确实难读，只看两处。箭头指着 `create_link`，出问题的就是它：`Handler` 是 axum 给“能当处理函数的函数”定的能力清单，这句话是说 `create_link` 现在不够格。报错里还把这个函数的参数表印了出来，`fn(Json<CreateLink>, State<Arc<_>>)`，`Json` 排在了前面。原因上面讲过：`Json` 要读完整个请求正文，所以必须是最后一个参数。把两个参数换回来就好了。
+
+最后一行建议的 `#[axum::debug_handler]` 也真的有用，不过要先运行 `cargo add axum --features macros` 打开 axum 的 `macros` 功能，再把这一行单独写在 `create_link` 的上一行。这时排在最前面的那条报错会直说：`` `Json<_>` consumes the request body and thus must be the last argument to the handler function ``（`Json` 要用掉请求正文，所以必须是处理函数的最后一个参数）。
+
+**上一个服务还没停，又运行了一次。** 第一个终端窗口里的服务还在跑，在第二个窗口里再 `cargo run`，程序一启动就崩溃（panic）：
+
+```text
+thread 'main' (13112) panicked at src/main.rs:95:74:
+called `Result::unwrap()` on an `Err` value: Os { code: 10048, kind: AddrInUse, message: "通常每个套接字地址(协议/网络地址/端口)只允许使用一次。" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+
+同一个端口不能有两个服务同时监听，`bind` 失败了，后面的 `unwrap()` 就让程序停下。行号随你的文件而变；`main` 后面括号里的数字是线程的编号，每次运行都不一样（有的 Rust 版本不印这个编号）；`code` 后面的数字和引号里那句系统消息随系统而变（上面是 Windows 的写法）。要认的是中间的 `AddrInUse`（地址已经被占用）。回到第一个窗口按 Ctrl+C 停掉旧的服务，再运行。
+
+***
+
+## 动手改一改
+
+照着书把项目做出来，是第一遍。真正学会它要靠第二遍：改掉一块，再看测试和 `curl` 的结果是不是还跟你预料的一样。下面三个任务由易到难，只给提示，不给答案。每改完一处都做两件事：`cargo test` 还是 3 个 `ok`；`cargo run` 以后用 `curl` 试出新的行为。改动更大的两件事（保存到文件、删除短链）放在下一章。
+
+### 任务 1：加一个“总览”端点
+
+**要做成什么样**：新端点 `GET /stats` 回一张总表：`links` 是链接的总条数，`visits` 是所有链接的访问次数加在一起。比如建了两条链接、一共访问了 3 次以后，它回的是 `{"links":2,"visits":3}`。
+
+**提示**：
+
+1. 先试一下：现在访问 `/stats`，请求会落进 `/{id}` 这条路由，被当成短码 `stats`，回的是 `404` 和 `{"error":"no such link"}`。加好以后再试，答案应该变了。
+2. 不用为它新定义结构体。错误响应里的 `serde_json::json!({ "error": … })` 就是“现写一个 JSON 对象”的办法，外面照样包一层 `Json(…)`；处理函数的返回类型写成 `Json<serde_json::Value>`，`Value` 的意思是“随便一个 JSON 值”。
+3. 总条数是 `links.len()`。加总可以用 `for` 循环；也可以用第 12 章的迭代器：`values()` 一条一条交出链接，`map` 取出每条的 `visits`，`sum` 加起来。照第 12 章的写法，在 `let` 后面写明类型（`let visits: u64 = …;`），否则 `sum` 不知道该加成哪一种数字。
+4. 别忘了在 `app()` 里登记：`.route("/stats", get(summary))`（处理函数的名字随你起）。它和 `/stats/{id}` 可以同时存在，路径一字不差的那条优先。
+
+**怎样检查**：`curl http://127.0.0.1:3000/stats`。
+
+### 任务 2：端口从命令行参数读取
+
+**要做成什么样**：`cargo run` 还是监听 3000 端口；`cargo run -- 3001` 监听 3001 端口，并且打印的是 `listening on http://127.0.0.1:3001`。参数不是端口号时（比如 `cargo run -- abc`），打印一句看得懂的提示，然后正常退出，不要 panic。
+
+**提示**：
+
+1. 第 2 章用过 `std::env::args().nth(1)` 读第一个参数，它给的是 `Option<String>`：没给参数时是 `None`。
+2. 把文字变成数字，用第 11 章的 `parse::<u16>()`，它给的是 `Result`。端口用 `u16`，因为端口最大是 65535。
+3. `Option` 里套着 `Result`，“没给参数”和“给了但不是数字”要分开处理：`match` 嵌一层就够了（第 6 章）。
+4. 监听地址不再是一个写死的字符串，改用 `format!` 拼出来；打印的那一行也要跟着变。
+5. `cargo run -- 3001` 里的 `--` 是在告诉 Cargo：后面的 `3001` 是给程序的，不是给 Cargo 的（第 2 章讲过）。
+
+**怎样检查**：分别用 `cargo run`、`cargo run -- 3001`、`cargo run -- abc` 各运行一次。换了端口以后，`curl` 的地址也要跟着改。
+
+### 任务 3：同一个网址不重复建链接
+
+**要做成什么样**：`POST /links` 收到的目标网址在表里已经有了时，不再新建一条，而是把已有的那条链接回给客户端。状态码也要跟着变：新建成功是 `201`，“已经有了”是 `200`（`StatusCode::OK`）。
+
+**提示**：
+
+1. 在 `create_link` 里、生成短码之前先查表。第 12 章的 `find` 正好合用：`links.values().find(|link| link.target == body.target)`，查到了给 `Some(…)`，查不到给 `None`。
+2. 查到的那条链接是向表借来的（第 7 章），表里那一份不能搬走，所以回给客户端之前要先复制一份。
+3. 查到了就提前 `return`，后面生成短码的代码不用动。
+4. 原来的 3 个测试应该照样通过。再想一想：怎样在 `create_redirect_and_stats` 里多发一次同样的 `POST`，确认第二次拿到的是 `200`？（更多测试的写法在下一章。）
+
+**怎样检查**：把同一条 `curl -i -X POST …` 命令连发两次：第一次回 `201`，第二次回 `200`，两次的 `"id"` 相同。再发一个没见过的目标网址，又是 `201`，而且短码是 `1`。
+
+做完这三个，再去挑战下一节的点子。
 
 ***
 
@@ -464,6 +715,6 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 这本书开头你写的是 `console.log("Hello, world!")`，结尾你做出了一个带测试的 Web 服务。给数据建模、定义错误、共享状态、通过路由器测试：开始做下一个服务时，还是这同样的四步。
 
-> 📌 **另请参阅：** [第 15 章 — 迁移模式和案例研究](ch15-migration-patterns-and-case-studies.md) 把一条 Express 路由改写成 axum 的处理函数；[第 15.1 章 — JS 开发者必备的 crate](ch15-1-essential-crates-for-javascript-developers.md) 更深入地讲 serde 和 axum。axum 的文档里还有很多例子，地址是 https://docs.rs/axum。
+> 📌 **另请参阅：** [第 15 章 — 迁移模式和案例研究](ch15-migration-patterns-and-case-studies.md) 把一条 Express 路由改写成 axum 的处理函数；[第 15.1 章 — JS 开发者必备的 crate](ch15-1-essential-crates-for-javascript-developers.md) 更深入地讲 serde 和 axum。axum 的文档里还有很多例子，地址是 https://docs.rs/axum。[第 17.1 章 — 毕业项目进阶：保存到文件、删除短链和更多测试](ch17-1-capstone-next-steps.md) 给这个服务加上保存到文件、删除短链和更多测试。
 
 ***

@@ -16,7 +16,7 @@
 > - **方法（method）**：属于某个类型、用点号调用的函数，写成 `值.方法名()`。
 > - **`impl` 块**：给一个类型写方法的地方。
 > - **`Vec<T>`**：Rust 里可以随时增减的列表（list）。尖括号里的 `T` 是一个留着的空位，用的时候把元素的类型填进去。
-> - **`HashMap<K, V>`**：Rust 里的映射（map）。给一个键，查一个值。
+> - **`HashMap<K, V>`**：Rust 里按键查值的表，叫映射（map），本章叫它字典。给一个键，查一个值。
 > - **`HashSet<T>`**：Rust 里的 `Set`，每个值只放一份的容器。英文 set 和上面的 collection 都译作“集合”，但它只是集合的一种。
 > - **编译器（compiler）**：把你写的代码翻译成计算机能执行的指令的程序。Rust 的编译器很严格，翻译之前会先检查代码有没有违反规则。
 
@@ -250,6 +250,69 @@ fn main() {
 
 `for item in &cart` 逐个访问元素，但不把它们从列表里拿走；`cart.iter()` 就是这个循环背后调用的方法。写成 `for item in &mut cart`，就能一边遍历一边改每个元素（第 12 章讲得更多）。
 
+### `Vec` 的更多方法：排队、拼接和翻转
+
+> **📖 名词解释**（这一节的词）
+> - **队列（queue）**：排成一列等着办事的一串东西。新来的排到队尾，轮到的从队头离开。
+> - **原地修改**：直接改原来那个列表，不另外造一份。
+> - **副本**：照着原列表复制出来的另一个列表。改它，不影响原来那个。
+
+> **💡 生活比喻**
+> 奶茶店门口的队伍：新来的客人站到队尾，叫到号的客人从队头离开。想把两个队并成一个，就得让后面那个队的人全体挪到前面那个队的末尾。
+>
+> 对应到程序里：队伍是数组或 `Vec`，客人是元素；站到队尾是 `push`；从队头离开在 JavaScript 里叫 `shift`，在 Rust 里写成 `remove(0)`；“并队”在 Rust 里是 `extend`。
+
+这一章前面只用了 `push`、`pop`、`insert` 和 `remove` 这几个增减元素的方法。JavaScript 的数组还有一整套方法，下面挑几个常用的，看看 Rust 里对应什么。
+
+```js
+// JavaScript —— 排队买奶茶：队头离开，新人排到队尾，两个队并成一个
+const queue = ["Ada", "Grace"];
+queue.push("Linus");                      // 排到队尾
+console.log(queue.shift());               // Ada —— 队头离开，后面的人各往前挪一位
+queue.unshift("Alan");                    // 插队到队头
+console.log(queue, queue.length);         // [ 'Alan', 'Grace', 'Linus' ] 3
+const late = ["Mary", "Edsger"];
+const everyone = queue.concat(late);      // 接成一个新数组，queue 本身不变
+everyone.reverse();                       // 原地翻转，不造新数组
+console.log(queue, everyone.join(" -> "));   // [ 'Alan', 'Grace', 'Linus' ] Edsger -> Mary -> Linus -> Grace -> Alan
+```
+
+上面这段 JavaScript 代码做的事：`queue`（队伍）一开始是 `["Ada", "Grace"]`。`push("Linus")` 把 `Linus` 加到队尾。`shift()` 和 `pop` 正好相反：它取走队头那一项，把 `Ada` 交回来，后面的人各往前挪一位。`unshift("Alan")` 也是从队头下手：把 `Alan` 插到下标 0 的位置，别人往后让。`concat(late)` 把 `late` 这个数组接在 `queue` 的后面，交出一个新数组 `everyone`，`queue` 自己没变。接着 `reverse()` 把 `everyone` 原地翻转，`join(" -> ")` 用箭头把每一项连成一串文字。
+
+```rust
+// Rust —— Vec 没有专门的 shift / unshift：用 remove(0) 和 insert(0, …) 代替
+fn main() {
+    let mut queue = vec!["Ada", "Grace"];
+    queue.push("Linus");                        // 排到队尾
+    println!("{}", queue.remove(0));            // Ada —— 队头离开；列表是空的时候会 panic
+    queue.insert(0, "Alan");                    // 插队到队头
+    println!("{:?} {}", queue, queue.len());    // ["Alan", "Grace", "Linus"] 3
+    let late = ["Mary", "Edsger"];
+    let mut everyone = queue.clone();           // 先复制一份……
+    everyone.extend(late);                      // ……再把另一串接在后面；queue 本身不变
+    everyone.reverse();                         // 原地翻转，不造新列表
+    println!("{:?} {}", queue, everyone.join(" -> "));   // ["Alan", "Grace", "Linus"] Edsger -> Mary -> Linus -> Grace -> Alan
+}
+```
+
+上面这段 Rust 代码做的事和 JavaScript 那段一样，输出的内容也相同，只是几个方法换了名字。`Vec` 没有叫 `shift` 和 `unshift` 的方法：`shift()` 对应 `remove(0)`，`unshift(x)` 对应 `insert(0, x)`，都是这一章前面用过的。JavaScript 的 `concat` 交出一个新数组；Rust 的 `extend` 是把另一串直接接到自己后面，所以先写 `queue.clone()` 复制一份，再对这份副本 `extend`。`reverse` 和 `join` 两边同名，用法也一样（Rust 的 `join` 只用来把文字连成一串）。
+
+几处不同要记住：
+
+- `remove(0)` 和 `insert(0, …)` 都要把后面的元素整体挪一位，队伍越长越费工夫。偶尔用没问题；要是程序要不停地从队头取东西，标准库里有一个专门用来排队的类型 `VecDeque`（双端队列）。它和 `Vec` 一样装着一串值，只是队头和队尾都能很快地添一项、取走一项：从队头取走一项的方法叫 `pop_front`。这本书不细讲它，知道有这么一个东西就行。
+- `sort()` 两边都有，都是原地修改，可是排数字的结果不一样：JavaScript 的 `sort()` 默认把数字当成文字来排，`[10, 9, 100].sort()` 得到 `[ 10, 100, 9 ]`；Rust 的 `sort()` 按大小排，`vec![10, 9, 100]` 排完是 `[9, 10, 100]`。Rust 的 `sort()` 只能直接排整数、文字这类能比出先后的值，小数（`f64`）不能直接用它排。
+- `first()` 和 `last()` 相当于 `a[0]` 和 `a.at(-1)`（最后一个元素），交回的是 `Option`：空列表得到 `None`，不会 panic。
+
+| JavaScript | Rust | 说明 |
+|---|---|---|
+| `a.shift()` / `a.unshift(x)` | `v.remove(0)` / `v.insert(0, x)` | 队头的操作，后面的元素要挪位 |
+| `a.concat(b)` | `let mut c = a.clone(); c.extend(b);` | `concat` 造新数组；`extend` 改的是自己 |
+| `a.slice()` / `[...a]` | `a.clone()` | 都得到一份副本 |
+| `a.reverse()` / `a.sort()` | `a.reverse()` / `a.sort()` | 都是原地修改 |
+| `a.join(", ")` | `a.join(", ")` | 拼成一串文字 |
+| `a[0]` / `a.at(-1)` | `a.first()` / `a.last()` | Rust 得到 `Option<&T>` |
+| `a.indexOf(x)` | `a.iter().position(\|y\| *y == x)` | Rust 得到 `Option<usize>`（第 12 章） |
+
 ***
 
 ## `HashMap` 对比对象和 `Map`
@@ -319,7 +382,7 @@ fn main() {
 }
 ```
 
-上面这段 Rust 代码做的事：`stock` 是一个 `HashMap`。`insert` 既能插入新键，也能替换旧键；替换时把旧值交回来，所以打印出 `Some(3)`。`get("plum")` 找不到键，交回 `None`。`if let Some(milk) = stock.get("milk") { … }` 读作：如果 `stock.get("milk")` 交回来的是 `Some(值)`，就把值交给 `milk`，运行花括号里的代码；是 `None` 就跳过。`remove` 删掉一项，并把删掉的值交回来。中间的 `counts` 和 JavaScript 那段一样是数单词次数，用的是 `entry`。最后的 `tags` 是一个 `HashSet`，再插入一次 `"rust"`，交回来 `false`，因为它已经在里面了。
+上面这段 Rust 代码做的事：`stock` 是一个 `HashMap`。`insert` 既能插入新键，也能替换旧键；替换时把旧值交回来，所以打印出 `Some(3)`。`get("plum")` 找不到键，交回 `None`。`if let Some(milk) = stock.get("milk") { … }` 读作：如果 `stock.get("milk")` 交回来的是 `Some(值)`，就把值交给 `milk`，运行花括号里的代码；是 `None` 就跳过。`remove` 删掉一项，并把删掉的值交回来。接下来的 `for` 循环把表里剩下的两项各打印一行，`apple: 0` 和 `milk: 2`；谁先谁后每次运行都可能不同，所以注释只说“顺序没有保证”。你的输出和这里先后相反，不是写错了。中间的 `counts` 和 JavaScript 那段一样是数单词次数，用的是 `entry`。最后的 `tags` 是一个 `HashSet`，再插入一次 `"rust"`，交回来 `false`，因为它已经在里面了。
 
 `HashMap` 是一张**哈希表**：给一个键，它能直接算出该去哪儿找对应的值，不用从头翻一遍。和 JavaScript 的 `Map` 一样，键不必是字符串（普通对象的键只能是字符串和 Symbol，一种特殊的值）。它默认没有导入，所以要先写一行 `use`（`use` 就是 Rust 的 `import`；第 8 章讲模块）。
 
@@ -327,7 +390,7 @@ fn main() {
 
 `for (name, count) in &stock` 把每一项当成一个元组交出来。`HashMap` 不保证任何顺序，而 JavaScript 的 `Map` 会保持插入顺序（普通对象也是，只要键不是整数样子的）。想要排好序的键，改用 `BTreeMap`。
 
-`entry(key)` 是**entry API**：它只查找一次这个键，然后交回字典里那个值的引用。可能是已经存着的那个，也可能是 `or_insert(0)` 刚放进去的 0；`*count` 就是它背后的那个值。这是 Rust 里“插入或更新”的惯用写法，代替了 `counts[word] = (counts[word] ?? 0) + 1`。
+`entry(key)` 是**entry API**：它只查找一次这个键；接在后面的 `or_insert(0)` 交回字典里那个值的引用，可能是已经存着的那个，也可能是刚放进去的 0。`*count` 就是它背后的那个值。这是 Rust 里“插入或更新”的惯用写法，代替了 `counts[word] = (counts[word] ?? 0) + 1`。
 
 ### `HashSet` 对比 `Set`
 
@@ -337,6 +400,67 @@ fn main() {
 > 对应到程序里：名字是值，名册是 `Set` 或 `HashSet`，`add` / `insert` 是往册子上报名字，`has` / `contains` 是查一查名字在不在册上。
 
 上面两段代码的最后几行，分别是 `Set` 和 `HashSet<T>`。`HashSet<T>` 相当于一个只有键、没有值的 `HashMap`，每个值只存一份。值已经在里面时，`insert` 什么都不改，并返回 `false`；`remove` 在值原本在里面时返回 `true`。`Set` 会保持插入顺序，`HashSet` 没有顺序。
+
+### `Map` 和 `Set` 的常用操作
+
+> **📖 名词解释**（这一节的词）
+> - **去重**：把一串值里重复的去掉，每个值只留一份。
+> - **`contains_key`**：`HashMap` 的方法，问一句“有这个键吗”，交回 `true` 或 `false`。
+> - **`is_some`**：`Option` 的方法。盒子是 `Some` 时交回 `true`，是 `None` 时交回 `false`。
+
+前面的例子用商品名当键。JavaScript 的 `Map` 还能用数字当键，Rust 的 `HashMap` 也一样。下面用编号当键，把这一章用过的几个操作并排再看一遍，最后看 `Set` 最常见的用法：去重。
+
+```js
+// JavaScript —— Map 可以用编号当键；Set 用来去重
+const users = new Map();
+users.set(1, "Ada");                         // 插入……
+users.set(2, "Grace");
+users.set(1, "Ada Lovelace");                // ……或者更新：和插入是同一个方法
+console.log(users.get(2), users.get(9));    // Grace undefined —— 没有这个键，也不报错
+console.log(users.has(2), users.size);      // true 2
+console.log(users.delete(9));               // false —— 没有这个键，所以什么也没删掉
+for (const [id, name] of users) {           // Map 记得插入的先后
+  console.log(`${id}: ${name}`);            // 先 1: Ada Lovelace，再 2: Grace
+}
+const votes = ["rust", "js", "rust", "rust", "js"];
+const options = new Set(votes);             // 去重：每个值只留一份
+console.log(options.size, [...options]);    // 2 [ 'rust', 'js' ] —— Set 也记得插入的先后
+```
+
+上面这段 JavaScript 代码做的事：`users` 是一个 `Map`，键是编号，值是名字。`set(1, "Ada")` 放进一项；再 `set(1, "Ada Lovelace")`，编号 1 原来的值就被换掉了——插入和更新是同一个方法。`get(9)` 没有这个键，交回 `undefined`。`has(2)` 问“有编号 2 吗”，`size` 是里面有几项。`delete(9)` 删一个不存在的键，交回 `false`，意思是“没删掉”。`for (const [id, name] of users)` 用解构把每一对键和值拆开，交给 `id` 和 `name`，按插入的先后打印出来。最后三行是去重：`new Set(votes)` 把 `votes` 里重复的值去掉，每个只留一份；`[...options]` 用展开运算符把它摊开成一个数组。`rust` 和 `js` 各剩一份，并且保持着第一次出现的先后。
+
+```rust
+// Rust —— HashMap 可以用编号当键；HashSet 用来去重
+use std::collections::{HashMap, HashSet};
+
+fn main() {
+    let mut users = HashMap::new();
+    users.insert(1, "Ada");                                 // 插入……
+    users.insert(2, "Grace");
+    println!("{:?}", users.insert(1, "Ada Lovelace"));      // Some("Ada") —— ……或者更新：旧值被交回来
+    println!("{:?} {:?}", users.get(&2), users.get(&9));    // Some("Grace") None —— 键是数字时，要写 &编号
+    println!("{} {}", users.contains_key(&2), users.len()); // true 2
+    println!("{}", users.remove(&9).is_some());             // false —— 没有这个键，所以什么也没删掉
+    for (id, name) in &users {                              // 每一项各一次；顺序没有保证
+        println!("{id}: {name}");                           // 先后次序每次运行都可能不同
+    }
+    let votes = ["rust", "js", "rust", "rust", "js"];
+    let mut options = HashSet::new();                       // 去重：每个值只留一份
+    for vote in votes {
+        options.insert(vote);
+    }
+    println!("{} {}", options.len(), options.contains("js"));   // 2 true
+}
+```
+
+上面这段 Rust 代码做的事：`users` 是一个 `HashMap`，键是整数，值是 `&str`。`insert` 替换旧值时把旧值交回来，所以打印 `Some("Ada")`。`get(&2)` 找到编号 2，得到 `Some("Grace")`；`get(&9)` 得到 `None`。`contains_key(&2)` 是“有编号 2 吗”，`len()` 是有几项。`remove(&9)` 交回的不是 `true` / `false`，而是被删掉的那个值：删不掉就是 `None`，后面接一个 `.is_some()`，才变成 `false`。`for (id, name) in &users` 把每一对键和值当成一个元组交出来；这两行谁先谁后，每次运行都可能不同。最后几行用 `HashSet` 去重：把每一票 `insert` 进去，已经有过的值放不进去，最后只剩两个不同的值。
+
+四件事对照着记：
+
+- **数字当键时要写 `&`。** `get`、`remove`、`contains_key` 收的都是键的引用：键是文字时，像 `stock.get("milk")` 里的 `"milk"` 这样的字面量本来就是引用，直接写；数字要自己加上 `&`，写成 `get(&2)`。
+- **`delete` 和 `remove` 交回的东西不一样。** JavaScript 的 `delete` 只回答“删没删掉”；Rust 的 `HashMap::remove` 交回被删掉的值（一个 `Option`），想知道删没删掉，接一个 `.is_some()`。`HashSet::remove` 倒是直接交回 `true` / `false`。
+- **`HashMap` 和 `HashSet` 的顺序每次运行都可能不同。** JavaScript 的 `Map` 和 `Set` 都记得插入的先后，Rust 这两个不记得。所以别把整个 `HashMap` 或 `HashSet` 打印出来，拿去和书上的输出逐字对照：多运行几次，顺序多半会变。要固定的输出，就按一份固定的清单去查（下面的练习就是这么做的）。
+- **去重之后这样检查结果。** 想知道“某个值在不在”，用 `contains`；想知道有几个，用 `len()`。
 
 ### 集合套集合
 
@@ -369,6 +493,274 @@ fn main() {
 
 Rust 这边的类型写成 `HashMap<String, Vec<String>>`，读作“键是 `String`，值是 `Vec<String>`”，也就是 TypeScript 里写的 `Map<string, string[]>`。因为键和值的类型都是 `String`，循环里拿到的 `list` 和 `item` 却是借来的文字（`&str`），所以要先用 `String::from(…)` 变成 `String`。`or_default()` 和 `or_insert` 是一回事，只是放进去的是这种类型默认的值，对 `Vec` 来说就是一个空列表。所以这一行的效果是：遇到新键就先建列表，遇到已有的键就直接往后加。
 
+### 结构体里套 `Vec`
+
+上一节是字典的值套着列表。更常见的写法是**结构体的一个字段装着一个 `Vec`**：一个班对应一个装着学生的列表，一张订单对应一个装着商品的列表。JavaScript 里，这就是“对象里套着数组，数组的每一项又是一个对象”。
+
+> **💡 生活比喻**
+> 一张班级登记表。“班级名称”那一格只写一句话；“学生名单”那一格贴着一张可以一直往下接的便条，来一个学生就在便条上添一行。想算全班的平均分，不用把学生请出教室，照着便条上的名单一个一个去问就行。
+>
+> 对应到程序里：登记表是结构体 `Classroom`，贴着便条的那一格是字段 `students`，便条是 `Vec<Student>`，便条上的每一行是一个 `Student` 结构体；“照着便条一个一个去问”就是遍历 `self.students`。
+
+```js
+// JavaScript —— 对象里套着数组，数组里的每一项又是一个对象
+const classroom = {
+  name: "Grade 9",
+  students: [
+    { name: "Ada", score: 92 },
+    { name: "Grace", score: 85 },
+    { name: "Linus", score: 58 },
+  ],
+};
+classroom.students.push({ name: "Alan", score: 71 });   // 往里面的数组添一项
+let total = 0;                                           // 用 let：下面要不断给它加数
+const passed = [];                                       // 先准备一个空数组，放及格的名字
+for (const student of classroom.students) {               // 逐个查看每一位学生
+  total += student.score;
+  if (student.score >= 60) {
+    passed.push(student.name);                           // 及格的，记下名字
+  }
+}
+console.log(classroom.students.length, total / classroom.students.length, passed);
+// 4 76.5 [ 'Ada', 'Grace', 'Alan' ]
+```
+
+上面这段 JavaScript 代码做的事：`classroom` 是一个对象，有两个字段。`name` 是一段文字；`students` 是一个数组，数组里的每一项又是一个对象，各有 `name` 和 `score` 两个字段。`classroom.students.push(…)` 是先找到里面的那个数组，再往里添一项，和操作普通数组一样。接着准备两样东西：`total` 存总分，用 `let` 声明，因为下面要不断给它加数（`const` 声明的变量不能重新赋值）；`passed` 是一个空数组，放及格的名字。循环逐个查看每一位学生：把每个人的分数加进 `total`；分数不低于 60（及格）的，把名字记进 `passed`。最后一行打印学生人数、平均分（总分除以人数）和及格名单。
+
+```rust
+// Rust —— 结构体里套着 Vec，Vec 里的每一项又是一个结构体
+struct Student {
+    name: String,
+    score: u32,
+}
+
+struct Classroom {
+    name: String,
+    students: Vec<Student>,       // 一个字段装着一个列表，列表里的每一项是一个结构体
+}
+
+impl Classroom {
+    fn new(name: &str) -> Self {
+        Classroom { name: String::from(name), students: Vec::new() }   // 一开始是一间空教室
+    }
+
+    fn enroll(&mut self, name: &str, score: u32) {     // 要往列表里加人，所以借一个可变引用
+        self.students.push(Student { name: String::from(name), score });
+    }
+
+    fn average(&self) -> f64 {                         // 只是读，所以用 &self
+        let mut total = 0;
+        for student in &self.students {                // 逐个查看每一位学生
+            total += student.score;
+        }
+        total as f64 / self.students.len() as f64      // 整数相除会砍掉小数部分：先变成 f64 再除
+    }
+
+    fn passed(&self) -> Vec<&str> {                    // 只是读：交回一个装着名字的列表
+        let mut names: Vec<&str> = Vec::new();         // 写明类型：装的是借来的名字
+        for student in &self.students {
+            if student.score >= 60 {
+                names.push(&student.name);             // &String 会被自动当成 &str
+            }
+        }
+        names
+    }
+}
+
+fn main() {
+    let mut classroom = Classroom::new("Grade 9");
+    classroom.enroll("Ada", 92);
+    classroom.enroll("Grace", 85);
+    classroom.enroll("Linus", 58);
+    classroom.enroll("Alan", 71);
+    println!("{}: {} students, average {}", classroom.name, classroom.students.len(), classroom.average());
+    // Grade 9: 4 students, average 76.5
+    println!("{:?}", classroom.passed());              // ["Ada", "Grace", "Alan"]
+}
+```
+
+上面这段 Rust 代码做的事：这里有两个结构体。`Student` 是一条记录：一个名字、一个分数。`Classroom` 的 `students` 字段的类型是 `Vec<Student>`，读作“一个列表，里面每一项是一个 `Student`”。`impl Classroom` 里有三个方法。`enroll`（招收）要往列表里加人，所以第一个参数是 `&mut self`；它做的就是在 `self.students` 这个列表上 `push` 一个新造的 `Student`。`average` 只是读，用 `&self`：循环把每个学生的分数加起来，再除以人数。`passed` 也只是读：它准备一个新的空列表 `names`，遍历学生，把及格的名字 `push` 进去，最后把这个列表交回去。`main` 里先造出一间空教室，再一个一个 `enroll` 四个学生。
+
+几处要留意：
+
+- **在 `main` 里也能直接操作那个字段**：`classroom.students.push(Student { name: String::from("Alan"), score: 71 });`，写法完全一样，前提是 `classroom` 声明成了 `let mut`。把这件事包进 `enroll` 这样的方法，是为了读起来顺，以后要改规则也只改一处。
+- **遍历时拿到的是学生的引用。** `for student in &self.students` 里的 `student` 指向列表里的那一个学生，读 `student.score` 就是在读它的字段。
+- **`names` 必须写明类型。** `&student.name` 是 `&String`，也就是指向那个名字的引用。写明了 `names` 是 `Vec<&str>`，编译器才会把它当成 `&str` 放进去——第 3 章说过，一个 `String` 可以当成 `&str` 借出去。不写类型，编译器会把它当成 `Vec<&String>`，和返回类型对不上。交回去的名字是从列表里**借**来的：学生还在教室里，名字也还在。这些名字能用多久，由第 7 章的借用规则管着。
+- **整数相除会砍掉小数部分**，所以 `average` 里先把两个数都变成 `f64` 再除，得到 `76.5`。
+
+### 常见错误
+
+这一章的报错，多半出在两件事上：文字的两种类型混着用，以及对“可能没有”的值太放心。
+
+**错误一：`Vec<&str>` 里放进了一个 `String`。**
+
+照着这一章的例子，很容易写出下面这样的程序：列表先用字面量造出来，后面又要往里放一个现成的 `String`。
+
+```rust,ignore
+// Rust —— ❌ 列表里装的是 &str，却想往里放一个 String
+fn main() {
+    let mut names = vec!["Ada", "Grace"];       // 类型是 Vec<&str>：装的是借来的文字
+    let guest = String::from("guest");          // guest 是一个 String：它自己拥有文字
+    names.push(guest);                          // 类型对不上
+    println!("{:?}", names);
+}
+```
+
+```text
+error[E0308]: mismatched types
+   --> src/main.rs:5:16
+    |
+  5 |     names.push(guest);                          // 类型对不上
+    |           ---- ^^^^^ expected `&str`, found `String`
+    |           |
+    |           arguments to this method are incorrect
+    |
+help: consider borrowing here
+    |
+  5 |     names.push(&guest);                          // 类型对不上
+    |                +
+```
+
+只看箭头：`----` 标出的是 `push`，`^^^^` 指着 `guest`，后面的话就是原因——expected `&str`, found `String`（要的是 `&str`，给的是 `String`）。`vec!["Ada", "Grace"]` 里的两项都是字符串字面量，所以这个列表的类型是 `Vec<&str>`，而一个 `Vec` 只能装一种类型。`guest` 是 `String`，是另一种类型，放不进去。（你在自己的屏幕上，中间还会多出一段 `note: method defined here`：编译器顺带翻出了 `push` 的定义，它在标准库的源码里。这一段现在不用管；也正因为那段里出现了三位数的行号，上面这份报错的行号栏比别的报错宽一些。）
+
+两种改法，看你想要什么。列表本来就该装“自己拥有文字”的字符串，那就从一开始用 `String` 造它：
+
+```rust
+// Rust —— ✅ 列表从一开始就装 String
+fn main() {
+    let mut names = vec![String::from("Ada"), String::from("Grace")];   // 类型是 Vec<String>
+    let guest = String::from("guest");
+    names.push(guest);                            // String 放进 Vec<String>：正合适（guest 移动进了列表）
+    println!("{names:?}");                        // ["Ada", "Grace", "guest"]
+}
+```
+
+编译器在 `help` 里给的改法是 `names.push(&guest)`：把 `guest` 借出来放进去。这样也能编译通过，代价是列表里的这一项指着 `guest` 里的文字，`guest` 就得一直待在原地，不能再被移走（第 7 章讲这些规则）。反过来也一样：`Vec<String>` 里不能直接放字面量 `"milk"`，要写 `String::from("milk")` 或 `"milk".to_string()`。
+
+**错误二：对一个可能不存在的值调用 `unwrap`。**
+
+`unwrap()` 写起来很顺手，可是盒子空着的时候，程序会当场停下。下面这个程序要打印三样商品的库存，其中 `plum`（李子）根本不在表里：
+
+```rust,ignore
+// Rust —— ❌ 对一个可能不存在的值调用 unwrap
+use std::collections::HashMap;
+
+fn main() {
+    let mut stock = HashMap::from([("apple", 3)]);
+    stock.insert("milk", 2);
+    for item in ["apple", "milk", "plum"] {
+        println!("{item}: {}", stock.get(item).unwrap());   // 查到 plum 的那一轮……
+    }
+    println!("done");                                       // ……这一行永远走不到
+}
+```
+
+这一次没有编译错误：编译器拦不住 `unwrap()`，它就是你亲手写下的“我保证有东西”。程序跑起来才出事：
+
+```text
+apple: 3
+milk: 2
+
+thread 'main' (61736) panicked at src/main.rs:8:48:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+
+只看 `panicked at` 下面那一行：`Option::unwrap()` on a `None` value（对一个空盒子调用了 `unwrap`）。前面两样商品打印得好好的，查到 `plum` 时 `get` 交回了 `None`，`unwrap()` 就让程序 **panic** 了：最后一行 `done` 永远打印不出来。这一段里有三样东西对不上也不是你写错了。行号和列号跟着你的代码变。`main` 后面括号里的数字是线程的编号（线程是什么，第 13 章才讲），每次运行都不一样；有的 Rust 版本不打印括号和这个编号。Windows 上，文件路径里的斜杠写成反斜杠，是 `src\main.rs`。最后那行 `note` 是一句提示，告诉你怎样让程序把“是从哪里一路调用到这里的”也打印出来，现在也可以先不管。
+
+只要键有可能不存在，就把两种情况都写出来：
+
+```rust
+// Rust —— ✅ 两种情况都写出来：有就打印，没有就说没有
+use std::collections::HashMap;
+
+fn main() {
+    let stock = HashMap::from([("apple", 3), ("milk", 2)]);
+    for item in ["apple", "milk", "plum"] {
+        if let Some(count) = stock.get(item) {
+            println!("{item}: {count}");          // apple: 3，然后是 milk: 2
+        } else {
+            println!("{item}: out of stock");     // plum: out of stock
+        }
+    }
+    println!("done");                             // done —— 这一行走到了
+}
+```
+
+同样的道理：下标写法 `stock["plum"]`、对空列表调用 `pop().unwrap()`、越界的 `cart[10]`，都会以 panic 收场。`unwrap()` 只留给“前面已经检查过、不可能没有”的场合。
+
+### 深入一点：`entry` 只查找一次
+
+> **📖 名词解释**（这一节的词）
+> - **`get_mut`**：`HashMap` 的方法。它像 `get`，但交回的是可以借去改的引用。
+> - **可变引用（`&mut`）**：借着东西去改的引用。同一时刻只能有一个人拿着它。第 7 章细讲。
+> - **闭包**：一个临时写在这里的小函数，像 `|n| *n *= 10`。第 12 章细讲。
+
+这一章前面用过一次 `entry`，用来数单词出现了几次。这一节把它看仔细。
+
+> **💡 生活比喻**
+> 你到图书馆的前台，要把“Ada 的借书次数加一”。笨办法是跑两趟：先问“Ada 有档案吗”，管理员去档案柜查一趟，回来告诉你答案；接下来不管是改旧的档案，还是新建一份，他都还得再跑一趟。聪明的办法是把要求一次说清楚：“Ada 的借书次数加一，没有档案就先建一份再记。”管理员只跑一趟：有档案就把那份拿来，没有就当场建一份，总之最后把档案递给你，让你自己往上写。
+>
+> 对应到程序里：档案柜是 `HashMap`，管理员跑一趟是查找一次；那句一次说清楚的要求就是 `entry(word)`；最后递给你的那份档案，是这一整句交回的可变引用。
+
+先看笨办法。
+
+```rust
+// Rust —— 不用 entry：先查一次，再改或者写一次；键写了三遍
+use std::collections::HashMap;
+
+fn main() {
+    let mut counts: HashMap<&str, i32> = HashMap::new();
+    for word in ["apple", "pear", "apple"] {
+        if counts.contains_key(word) {            // 第一趟：去字典里查一次
+            *counts.get_mut(word).unwrap() += 1;  // 第二趟：再查一次，取出值来改
+        } else {
+            counts.insert(word, 1);               // 新键：放进 1
+        }
+    }
+    println!("{} {}", counts["apple"], counts["pear"]);   // 2 1
+}
+```
+
+上面这段 Rust 代码做的事：对每个单词，先用 `contains_key` 查一次字典里有没有它。有，就用 `get_mut` 再查一次，取出那个数来加一；没有，就用 `insert` 把它放进字典，次数记为 1。这里的 `unwrap()` 不会出事：上一行刚刚查过，键一定在。`word` 在这几行里写了三遍，字典也被翻了两遍。程序不长的时候无妨，可是判断和键名一多，这几行很容易抄错一行。
+
+再用 `entry` 写一遍：
+
+```rust
+// Rust —— entry：只查找一次；不管键在不在，最后都交回那个值的可变引用
+use std::collections::HashMap;
+
+fn main() {
+    let mut counts: HashMap<&str, i32> = HashMap::new();
+    for word in ["apple", "pear", "apple"] {
+        *counts.entry(word).or_insert(0) += 1;    // 没有：先放进 0。然后统一加一
+    }
+    // and_modify 接在 or_insert 前面：键已经存在就改它，不存在才放进新值
+    counts.entry("apple").and_modify(|n| *n *= 10).or_insert(1);   // 原来是 2：改成 20
+    counts.entry("plum").and_modify(|n| *n *= 10).or_insert(1);    // 原来没有：放进 1
+    println!("{} {} {}", counts["apple"], counts["pear"], counts["plum"]);   // 20 1 1
+    // or_insert_with：只有键不存在时，才去造那个默认值
+    let mut lists: HashMap<u32, Vec<&str>> = HashMap::new();
+    for (list, item) in [(1, "apple"), (2, "milk"), (1, "pear")] {
+        lists.entry(list).or_insert_with(Vec::new).push(item);     // 键已经在的那一轮，不会再造空列表
+    }
+    println!("{:?} {:?}", lists[&1], lists[&2]);   // ["apple", "pear"] ["milk"]
+}
+```
+
+上面这段 Rust 代码做的事：`counts.entry(word).or_insert(0)` 一句话做完了前面那段 `if` / `else` 里五行的事，字典只查一次。`entry` 交回来的东西有点特别：它先替你看好一个位置——不管这个键原来有没有——`or_insert(0)` 接着保证那里一定有一个数（有就用原来的，没有就放进 0），最后把这个数借给你改，所以可以直接 `*… += 1`。中间两行是另一个常用组合：`and_modify(|n| *n *= 10).or_insert(1)` 读作“键已经存在，就把它的值乘以 10；不存在，就放进 1”。竖线里的 `n` 是这个小函数收到的参数：一个指向那个数的引用，所以要用 `*n` 才改得到数本身。`apple` 原来是 2，变成 20；`plum` 原来没有，放进 1。最后几行用的是 `or_insert_with(Vec::new)`：`Vec::new` 就是“造一个空列表”的那个函数，把它交给 `or_insert_with`，只有键不存在时才会被调用。
+
+几种写法怎么选：
+
+- `or_insert(值)`：默认值是一个现成的小东西，比如 `0`。
+- `or_default()`：默认值是这种类型自己的默认值（数字是 0，`Vec` 是空列表）。
+- `or_insert_with(函数)`：默认值造起来要花工夫，比如一个新的空列表。括号里放的是一个造默认值的函数，它只在键**不存在**时才被调用，键已经在了就什么也不做。
+- `and_modify(…).or_insert(…)`：有就改、没有就新建，两边要做的事不一样的时候用。
+
+背后发生了什么：`entry(word)` 交回来的其实是一个枚举的值（枚举第 6 章会讲），只有两种情况——“这个键已经有人占了”和“这个键还空着”——而且它已经把查到的位置记在了手里。`or_insert` 这些方法做的事，就是看一眼是哪种情况：占了，就把那里的值借出来；空着，就先放一个值进去再借出来。所以从 `entry` 到最后拿到引用，字典只被查了一次。
+
+什么时候不用它：只是读一个值，用 `get`；不管原来有没有、直接覆盖，用 `insert`；要删掉一项，用 `remove`。还有一种情况要留意：`entry(key)` 要的是键本身，不是键的引用。键的类型是 `String` 时，你得先造出这个 `String` 才能交给它，哪怕一查发现键早就在了，造出来的这份也白造了。“集合套集合”那一节里循环中的 `String::from(list)` 就是在做这件事。
+
 ### 速查表：JavaScript 和 Rust 里的集合
 
 | 任务 | JavaScript | Rust |
@@ -382,7 +774,7 @@ Rust 这边的类型写成 `HashMap<String, Vec<String>>`，读作“键是 `Str
 | 计数 | `obj[k] = (obj[k] ?? 0) + 1` | `*map.entry(k).or_insert(0) += 1` |
 | 不重复的值 | `Set` | `HashSet<T>` |
 
-> 📌 **另请参阅：** [第 6 章 — 枚举与模式匹配](ch06-enums-and-pattern-matching.md) 讲 `Option` 和 `match`；[第 7 章 — 所有权与借用](ch07-ownership-and-borrowing.md) 解释移动和引用；[第 12 章 — 闭包和迭代器](ch12-closures-and-iterators.md) 展示 `iter()` 还能做什么。
+> 📌 **另请参阅：** [第 6 章 — 枚举与模式匹配](ch06-enums-and-pattern-matching.md) 讲 `Option` 和 `match`；[第 7 章 — 所有权与借用](ch07-ownership-and-borrowing.md) 解释移动和引用；[第 7.2 章 — 深入探究：生命周期](ch07-2-lifetimes-deep-dive.md) 讲交回借来的值时要写的生命周期；[第 12 章 — 闭包和迭代器](ch12-closures-and-iterators.md) 展示 `iter()` 还能做什么。
 
 ---
 
@@ -450,6 +842,189 @@ fn main() {
 ```
 
 **关键要点**：结构体负责装数据，`impl` 块负责装“这些数据能做的事”。一个接收 `&[CartItem]` 的函数可以处理整个 `Vec`，却不用把它拿走。`find_item` 交回来的东西和 `HashMap::get` 交回来的是同一种：一个 `Option`，里面是指向某一件商品的引用，商品本身还留在购物车里。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：数选票</strong>（点击展开）</summary>
+
+**挑战**：全班选班长。投票记录里有重复的名字。用 `HashMap` 统计每个人各得几票，再找出得票最多的人。
+
+投票记录是一个数组，每一项是一张票上写的名字：
+
+```rust
+let votes = ["Ada", "Grace", "Ada", "Linus", "Grace", "Ada"];
+```
+
+1. 建一个空的 `HashMap<&str, u32>`，用这一章的 `entry` 把每个名字出现的次数数出来。
+2. 按固定的顺序打印三个人各自的票数：先 `Ada: 3`，再 `Grace: 2`、`Linus: 1`。不要直接遍历字典去打印，想一想为什么。
+3. 打印一共有几个人得过票：`3 candidates`。
+4. 写 `fn winner(counts: &HashMap<&str, u32>) -> Option<(String, u32)>`：交回得票最多的人的名字和票数；字典是空的，就交回 `None`。约定得票最多的人只有一个。名字的类型是 `String` 而不是 `&str`：交回的是名字的一份副本，不从字典里借，原因见答案后面的关键要点。在 `main` 里打印 `Ada wins with 3 votes`，再对一个空的字典调用一次，打印 `None`。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+use std::collections::HashMap;
+
+// 交回得票最多的人：（名字， 票数）。字典是空的就交回 None
+fn winner(counts: &HashMap<&str, u32>) -> Option<(String, u32)> {
+    let mut best_name: Option<String> = None;    // 还没有看到任何一个人
+    let mut best_count = 0;
+    for (name, count) in counts {
+        let count = *count;                      // count 是指向数字的引用：*count 才是数字
+        if count > best_count {
+            best_name = Some(name.to_string());  // 名字复制一份留下
+            best_count = count;
+        }
+    }
+    if let Some(name) = best_name {              // 有人得票……
+        Some((name, best_count))                 // ……就把名字和票数装在一起交回去
+    } else {
+        None                                     // 一张票也没有
+    }
+}
+
+fn main() {
+    let votes = ["Ada", "Grace", "Ada", "Linus", "Grace", "Ada"];
+    let mut counts: HashMap<&str, u32> = HashMap::new();
+    for vote in votes {
+        *counts.entry(vote).or_insert(0) += 1;   // 1. 用 entry 统计
+    }
+    for name in ["Ada", "Grace", "Linus"] {      // 2. 按固定的顺序打印，不依赖字典的顺序
+        println!("{name}: {}", counts[name]);    // Ada: 3，然后是 Grace: 2、Linus: 1
+    }
+    println!("{} candidates", counts.len());     // 3 candidates
+    if let Some((name, count)) = winner(&counts) {   // 4. 得票最多的人
+        println!("{name} wins with {count} votes");  // Ada wins with 3 votes
+    }
+    let empty: HashMap<&str, u32> = HashMap::new();
+    println!("{:?}", winner(&empty));            // None
+}
+```
+
+运行它，依次打印三行票数、`3 candidates`、`Ada wins with 3 votes` 和 `None`。
+
+**关键要点**：`entry(…).or_insert(0)` 是 Rust 里数次数的标准写法。`HashMap` 不保证顺序，所以想得到稳定的输出，就按一份固定的名单去字典里查，而不是直接遍历字典。`winner` 交回的名字是复制出来的一份（`String`），没有把字典里的键原样借出去交回（`&str`）。`counts` 的类型里有两层借用：字典是借来的，里面的键也是借来的。交回一个借来的名字时，编译器不知道它该跟哪一层，要你在函数签名里写明，这叫生命周期，第 7.2 章才讲。复制一份用不着懂这些，交回的结果也不依赖调用的人手里的字典。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：在名单里按条件查找</strong>（点击展开）</summary>
+
+**挑战**：一场比赛的选手名单是一个 `Vec<Player>`。写两个函数：一个交回所有晋级选手的名字，一个交回冠军。
+
+选手的结构体（`Debug` 让它能用 `{:?}` 打印）：
+
+```rust
+#[derive(Debug)]
+struct Player {
+    name: String,
+    points: u32,
+}
+```
+
+1. 写 `fn qualified(players: &[Player]) -> Vec<&str>`：按名单原来的顺序，交回所有得分达到 60 的选手的名字；一个也没有时，交回一个空的 `Vec`。提示：先写 `let mut names: Vec<&str> = Vec::new();`，再用 `for` 循环和 `push`。
+2. 写 `fn champion(players: &[Player]) -> Option<&Player>`：交回得分最高的选手。得分相同的时候，排在前面的人算冠军；名单是空的，就交回 `None`。提示：记住“目前得分最高的那个人的下标”，最后用 `get` 把他取出来。
+3. 在 `main` 里造一个四个人的名单，打印晋级者的名字，再打印冠军的名字和得分。然后对一个空名单调用这两个函数，打印 `[]` 和 `None`。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+#[derive(Debug)]                                 // Debug：让选手能用 {:?} 打印
+struct Player {
+    name: String,
+    points: u32,
+}
+
+fn qualified(players: &[Player]) -> Vec<&str> {
+    let mut names: Vec<&str> = Vec::new();       // 写明类型：装的是借来的名字
+    for player in players {
+        if player.points >= 60 {
+            names.push(&player.name);            // &String 会被自动当成 &str
+        }
+    }
+    names
+}
+
+fn champion(players: &[Player]) -> Option<&Player> {
+    let mut best = 0;                            // 目前得分最高的选手的下标
+    for i in 1..players.len() {                  // 从下标 1 开始，逐个和 best 比
+        if players[i].points > players[best].points {
+            best = i;                            // 发现更强的：换人
+        }
+    }
+    players.get(best)                            // 名单是空的：get(0) 交回 None
+}
+
+fn main() {
+    let players = vec![
+        Player { name: String::from("Ada"), points: 72 },
+        Player { name: String::from("Grace"), points: 45 },
+        Player { name: String::from("Linus"), points: 90 },
+        Player { name: String::from("Alan"), points: 61 },
+    ];
+    println!("{:?}", qualified(&players));       // ["Ada", "Linus", "Alan"]
+    if let Some(champ) = champion(&players) {
+        println!("{} is the champion with {} points", champ.name, champ.points);
+        // Linus is the champion with 90 points
+    }
+    let empty: Vec<Player> = Vec::new();
+    println!("{:?} {:?}", qualified(&empty), champion(&empty));   // [] None
+}
+```
+
+运行它，依次打印 `["Ada", "Linus", "Alan"]`、`Linus is the champion with 90 points` 和 `[] None`。
+
+**关键要点**：交回的 `Vec<&str>` 和 `Option<&Player>` 里装的都是引用，指向名单里的选手；名单本身没有被拿走，调用的人手里还留着它。这两个函数都只有一个借来的参数，交回的引用只能是从它那里借来的，所以不用另外说明（这条规则第 7.2 章会讲）。`champion` 最后用 `get` 而不是下标，空名单就自然得到 `None`，不会 panic。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：照着价目表结账</strong>（点击展开）</summary>
+
+**挑战**：超市的价目表是一个 `HashMap<&str, i32>`（价格按“分”算），顾客的购物清单是一个 `Vec<&str>`。算出总价，并且别把价目表上没有的商品悄悄漏掉。
+
+1. 写 `fn checkout(prices: &HashMap<&str, i32>, cart: &[&str]) -> (i32, Vec<String>)`：用 `for` 循环遍历购物清单，把每一样商品的价格加起来；价目表上没有的商品，把名字记进一个 `Vec<String>`。最后用一个元组把总价和这份“找不到的清单”一起交回去。
+2. 在 `main` 里造一个有三样商品的价目表（`apple` 150、`bread` 400、`milk` 300），和一个四项的购物清单，其中 `plum` 不在价目表上。用解构把两个结果分别接住。
+3. 把总价换成“元”打印出来，保留两位小数（提示：`total as f64 / 100.0`），再打印找不到的商品。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+use std::collections::HashMap;
+
+// 交回（总价， 价目表上没有的商品）
+fn checkout(prices: &HashMap<&str, i32>, cart: &[&str]) -> (i32, Vec<String>) {
+    let mut total = 0;
+    let mut missing: Vec<String> = Vec::new();   // 装名字的副本：不借任何东西
+    for item in cart {
+        if let Some(price) = prices.get(item) {  // 价目表上有：加上它的价格
+            total += *price;                     // price 是指向数字的引用：*price 才是数字
+        } else {
+            missing.push(item.to_string());      // 没有：记下这一项的名字
+        }
+    }
+    (total, missing)                             // 用一个元组一次交回两个值
+}
+
+fn main() {
+    let prices = HashMap::from([("apple", 150), ("bread", 400), ("milk", 300)]);
+    let cart = vec!["apple", "plum", "milk", "bread"];
+    let (total, missing) = checkout(&prices, &cart);        // 用解构把两个结果分别接住
+    println!("total: {:.2} yuan", total as f64 / 100.0);    // total: 8.50 yuan
+    println!("not in the price list: {:?}", missing);       // not in the price list: ["plum"]
+}
+```
+
+运行它，依次打印 `total: 8.50 yuan` 和 `not in the price list: ["plum"]`。
+
+**关键要点**：`get` 交回 `Option`，“找不到”就成了一个可以处理的普通情况，而不是一次 panic。函数一次要交回两样东西时，用元组把它们装在一起，调用的人用解构分别接住。`missing` 里装的是名字的副本（`String`），不是借来的 `&str`。`checkout` 有两个借来的参数：交回的名字要是借来的，编译器看不出它跟着 `prices` 还是 `cart`，会要你写明生命周期（第 7.2 章才讲）。装副本就没有这层牵挂，调用的人拿到结果以后，购物清单还在不在都行。
 
 </details>
 </details>
