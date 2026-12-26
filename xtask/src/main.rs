@@ -335,7 +335,21 @@ fn build_bilingual_book(slug: &str, book_dir: &Path, dest: &Path) -> bool {
     }
 
     let zh_work = book_dir.join(".mdbook-zh-work");
-    stage_zh_edition(book_dir, &zh_work);
+    if zh_work.exists() {
+        fs::remove_dir_all(&zh_work).expect("failed to clean zh work dir");
+    }
+    fs::create_dir_all(&zh_work).expect("failed to create zh work dir");
+
+    copy_dir_all(&book_dir.join("src-zh"), &zh_work.join("src-zh"))
+        .expect("failed to copy zh source");
+    retarget_zh_links(&zh_work.join("src-zh"));
+
+    for file in ZH_ASSETS {
+        fs::copy(book_dir.join(file), zh_work.join(file)).expect("failed to copy zh asset");
+    }
+    fs::copy(book_dir.join("book-zh.toml"), zh_work.join("book.toml"))
+        .expect("failed to copy zh config");
+
     let zh_ok = mdbook_build(&zh_work, &dest.join("zh"));
 
     let _ = fs::remove_dir_all(&zh_work);
@@ -343,23 +357,6 @@ fn build_bilingual_book(slug: &str, book_dir: &Path, dest: &Path) -> bool {
         eprintln!("  ✗ {slug} 中文版构建失败");
     }
     zh_ok
-}
-
-/// Copy the Chinese sources and assets of a book into a work directory as an
-/// mdBook project (`book-zh.toml` becomes `book.toml`).
-fn stage_zh_edition(book_dir: &Path, zh_work: &Path) {
-    if zh_work.exists() {
-        fs::remove_dir_all(zh_work).expect("failed to clean zh work dir");
-    }
-    fs::create_dir_all(zh_work).expect("failed to create zh work dir");
-
-    copy_dir_all(&book_dir.join("src-zh"), &zh_work.join("src-zh")).expect("failed to copy zh source");
-    retarget_zh_links(&zh_work.join("src-zh"));
-
-    for file in ZH_ASSETS {
-        fs::copy(book_dir.join(file), zh_work.join(file)).expect("failed to copy zh asset");
-    }
-    fs::copy(book_dir.join("book-zh.toml"), zh_work.join("book.toml")).expect("failed to copy zh config");
 }
 
 /// The Chinese edition is built one directory deeper than the English one
@@ -996,121 +993,74 @@ fn guess_mime(path: &Path) -> &'static str {
 
 // ── epub ────────────────────────────────────────────────────────────
 
-/// The complete stylesheet of the EPUBs. The backend's default stylesheet is
-/// switched off (`use-default-css = false`): it justifies the text, indents
-/// every paragraph, puts a 1 em margin above each inline code span and pads
-/// table header cells by 20 px, none of which suits a small e-reader screen.
-/// No background, text or link colour is set: the reading system's theme decides
-/// them, so night mode stays readable.
-const EPUB_CSS: &str = r#"html { font-size: 100%; }
-body {
-  margin: 0 0.4em;
-  padding: 0;
-  font-family: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
-  line-height: 1.7;
-  text-align: left;
-}
-h1, h2, h3, h4 {
-  font-family: "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-weight: bold;
-  line-height: 1.35;
-  text-align: left;
-  margin: 1.4em 0 0.6em;
-  page-break-after: avoid;
-}
-h1 { font-size: 1.7em; margin-top: 0.6em; }
-h2 {
-  font-size: 1.45em;
-  margin-top: 0.4em;
-  border-bottom: 1px solid #999;
-  padding-bottom: 0.25em;
-}
-h3 { font-size: 1.2em; }
-h4 { font-size: 1.05em; }
-p { margin: 0 0.5em; text-indent: 0; orphans: 2; widows: 2; }
-ul, ol { margin: 0.4em 0 0.8em; padding-left: 1.4em; }
-li { margin: 0 0 0.25em; }
-a { color: inherit; text-decoration: underline; }
-strong, b { font-weight: bold; }
-em, i { font-style: italic; }
-blockquote {
-  margin: 0.8em 0;
-  padding: 0.3em 0.2em 0.3em 0.8em;
-  border-left: 3px solid #7f8c8d;
-}
-blockquote p { margin: 0.3em 0; }
-blockquote ul, blockquote ol { margin: 0.2em 0 0.3em; }
-hr { border: 0; border-top: 1px solid #bbb; height: 0; margin: 1.4em 0; }
-code {
-  font-family: "Noto Sans Mono CJK SC", Consolas, "Courier New", monospace;
-  font-size: 0.86em;
-  margin: 0;
-  padding: 0;
-  color: inherit;
-  white-space: normal;          /* inline code may wrap, also inside table cells */
-  overflow-wrap: break-word;
-  word-wrap: break-word;
-}
+/// EPUB code formatting CSS (embedded for zero-config)
+const EPUB_CSS: &str = r#"/* EPUB code block readability tweaks */
 pre {
-  margin: 0.8em 0;
-  padding: 0.5em 0.6em;
-  border-left: 3px solid #7f8c8d;
-  font-family: "Noto Sans Mono CJK SC", Consolas, "Courier New", monospace;
-  font-size: 0.75em;            /* named here too: a bare `monospace` makes WebKit and Blink shrink em sizes */
-  line-height: 1.4;
-  white-space: pre-wrap;        /* long lines wrap instead of running off the page */
-  word-wrap: break-word;
+  background: #f6f8fa;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  padding: 0.85em;
+  margin: 1em 0;
+  line-height: 1.5;
+  font-size: 0.85em;
   overflow-wrap: break-word;
-  word-break: normal;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+}
+code {
+  font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
+  font-size: 0.92em;
 }
 pre code {
   display: block;
-  font-size: 1em;
-  line-height: 1.4;
-  margin: 0;
-  padding: 0;
-  white-space: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.5;
+}
+p code, li code, td code {
+  background: #f6f8fa;
+  border: 1px solid #d0d7de;
+  border-radius: 3px;
+  padding: 0.1em 0.25em;
+  font-size: 0.88em;
+}
+img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 1em auto;
 }
 table {
   width: 100%;
   border-collapse: collapse;
-  margin: 0.8em 0;
-  font-size: 0.85em;
+  font-size: 0.9em;
+  margin: 1em 0;
 }
 th, td {
-  border: 1px solid #999;
-  padding: 0.25em 0.35em;
+  border: 1px solid #d0d7de;
+  padding: 0.4em 0.5em;
   vertical-align: top;
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: break-word;
 }
-th { font-weight: bold; }
-img { max-width: 100%; max-height: 95vh; height: auto; }
-details { margin: 0.8em 0; padding: 0.3em 0.6em; border: 1px solid #999; }
-summary { font-weight: bold; margin: 0.2em 0; }
-sup, sub { font-size: 0.75em; line-height: 0; }
+th {
+  background: #f0f3f6;
+  font-weight: bold;
+}
+blockquote {
+  border-left: 4px solid #d0d7de;
+  margin: 1em 0;
+  padding: 0.5em 1em;
+  background: #f9fafb;
+  color: #555;
+}
+body, p, li {
+  line-height: 1.8;
+}
+h1 { font-size: 1.8em; border-bottom: 2px solid #e1e4e8; padding-bottom: 0.3em; }
+h2 { font-size: 1.5em; border-bottom: 1px solid #e1e4e8; padding-bottom: 0.3em; }
+h3 { font-size: 1.25em; }
+h4 { font-size: 1.1em; }
 "#;
-
-/// Chapter template of the EPUBs. The backend's own template hard-codes
-/// `lang="en"`, so the language is filled in here for each edition.
-const EPUB_INDEX_TEMPLATE: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{lang}" lang="{lang}">
-<head>
-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
-    <title>{{ title }}</title>
-    <link rel="stylesheet" href="{{ stylesheet }}" />
-</head>
-<body>
-    {{{ body }}}
-</body>
-</html>
-"#;
-
-/// Public address of the site; links from one book to another inside an EPUB
-/// point here, since the sibling book is not part of the e-book file.
-const SITE_URL: &str = "https://hearsay316.github.io/RustTraining";
 
 /// Books that have a Chinese edition in `src-zh/`.
 struct ZhBook {
@@ -1524,249 +1474,6 @@ fn print_pdf(
     Ok(dest)
 }
 
-/// Prepare one chapter's markdown for the EPUB. Everything here changes only the
-/// copy made for the e-book, never the sources.
-fn epub_markdown(markdown: &str, is_zh: bool) -> String {
-    let text = if is_zh { retarget_links(markdown) } else { markdown.to_string() };
-    let text = absolutize_cross_book_links(&text);
-    let text = replace_icons(&text, is_zh);
-    let text = stack_wide_tables(&text);
-    split_long_comment_lines(&text, is_zh)
-}
-
-/// A link to a sibling book (`../async-book/…`, in a Chinese edition already
-/// retargeted to the other book's Chinese edition) leads out of the e-book, so
-/// it becomes the public address of the site.
-fn absolutize_cross_book_links(markdown: &str) -> String {
-    regex::Regex::new(r"\]\((?:\.\./)+([a-z0-9-]+-book)/")
-        .expect("cross-book link regex")
-        .replace_all(markdown, |caps: &regex::Captures| {
-            format!("]({}/{}/", SITE_URL, &caps[1])
-        })
-        .into_owned()
-}
-
-/// Swap the emoji that many e-readers cannot draw (they show as empty boxes)
-/// for plain text: the box titles lose their icon, a difficulty dot becomes
-/// its word or a bracketed word, and the ✅ / ❌ marks become √ / ×.
-fn replace_icons(markdown: &str, is_zh: bool) -> String {
-    markdown
-        .split('\n')
-        .map(|line| {
-            let mut text = line.to_string();
-            for icon in ["📖", "💡", "📌", "🏋️", "🏋", "🔑", "🔍"] {
-                text = text.replace(&format!("{icon} "), "").replace(icon, "");
-            }
-            for (icon, zh, en) in [
-                ("🟢", "入门", "Beginner"),
-                ("🟡", "中级", "Intermediate"),
-                ("🔴", "高级", "Advanced"),
-            ] {
-                let word = if is_zh { zh } else { en };
-                let label = if is_zh { format!("（{zh}）") } else { format!(" ({en})") };
-                text = text
-                    .replace(&format!("{icon} {word}"), word)
-                    .replace(icon, &label);
-            }
-            text.replace("❌", "×").replace("✅", "√")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// A Markdown table cell row, split on unescaped pipes.
-fn split_cells(line: &str) -> Vec<String> {
-    let body = line.trim().trim_end_matches('\r');
-    let body = body.strip_prefix('|').unwrap_or(body);
-    let body = body.strip_suffix('|').unwrap_or(body);
-    let mut cells = Vec::new();
-    let mut cell = String::new();
-    let mut escaped = false;
-    for ch in body.chars() {
-        match ch {
-            '\\' if !escaped => escaped = true,
-            '|' if !escaped => {
-                cells.push(cell.trim().to_string());
-                cell = String::new();
-            }
-            _ => {
-                // `\|` is an escaped pipe inside a cell; other backslashes stay
-                if escaped && ch != '|' {
-                    cell.push('\\');
-                }
-                escaped = false;
-                cell.push(ch);
-            }
-        }
-    }
-    if escaped {
-        cell.push('\\');
-    }
-    cells.push(cell.trim().to_string());
-    cells
-}
-
-fn is_separator_row(line: &str) -> bool {
-    let cells = split_cells(line);
-    !cells.is_empty()
-        && cells
-            .iter()
-            .all(|c| !c.is_empty() && c.trim_start_matches(':').trim_end_matches(':').chars().all(|ch| ch == '-'))
-}
-
-fn has_cjk(text: &str) -> bool {
-    text.chars()
-        .any(|c| matches!(c as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0x3000..=0x303F | 0xFF00..=0xFF60))
-}
-
-/// A table with three or more columns is squeezed into unreadable columns on a
-/// small screen. In the EPUB each of its rows becomes one list item: the first
-/// cell is the title, the other cells follow with their column header as label.
-/// Two-column tables stay tables (their CSS lets the cells wrap).
-fn stack_wide_tables(markdown: &str) -> String {
-    let lines: Vec<&str> = markdown.split('\n').collect();
-    let mut out: Vec<String> = Vec::with_capacity(lines.len());
-    let mut fenced = false;
-    let mut i = 0;
-    while i < lines.len() {
-        let line = lines[i];
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-        }
-        let starts_table = !fenced
-            && line.starts_with('|')
-            && i + 1 < lines.len()
-            && lines[i + 1].starts_with('|')
-            && is_separator_row(lines[i + 1]);
-        if !starts_table {
-            out.push(line.to_string());
-            i += 1;
-            continue;
-        }
-        let header = split_cells(line);
-        let mut end = i + 2;
-        while end < lines.len() && lines[end].starts_with('|') {
-            end += 1;
-        }
-        if header.len() >= 3 {
-            for row in &lines[i + 2..end] {
-                let cells = split_cells(row);
-                let cell = |col: usize| cells.get(col).cloned().unwrap_or_default();
-                out.push(format!("- **{}**<br />", cell(0)));
-                for col in 1..header.len() {
-                    let colon = if has_cjk(&header[col]) { "：" } else { ": " };
-                    let last = col + 1 == header.len();
-                    out.push(format!(
-                        "  **{}**{}{}{}",
-                        header[col],
-                        colon,
-                        cell(col),
-                        if last { "" } else { "<br />" }
-                    ));
-                }
-            }
-        } else {
-            out.extend(lines[i..end].iter().map(|l| l.to_string()));
-        }
-        i = end;
-    }
-    out.join("\n")
-}
-
-/// Width of a line in monospace columns: a CJK character counts as two.
-fn display_width(text: &str) -> usize {
-    text.chars()
-        .map(|c| {
-            if matches!(c as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0x3000..=0x303F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6) {
-                2
-            } else {
-                1
-            }
-        })
-        .sum()
-}
-
-/// A `//` comment that sits at the end of an over-long code line is moved to
-/// its own line above the code. A Chinese comment that adds a long parenthetical
-/// gloss after the quoted compiler message gets that gloss on a second line.
-fn split_gloss(comment: &str, indent: &str, is_zh: bool) -> Vec<String> {
-    let full = format!("{indent}{comment}");
-    if !is_zh || display_width(comment) <= 100 || !comment.ends_with('）') || !comment.contains('（') {
-        return vec![full];
-    }
-    // the last `（` from which the parentheses balance exactly to the end of the line
-    let chars: Vec<char> = comment.chars().collect();
-    let split = (0..chars.len())
-        .rev()
-        .find(|&start| {
-            if chars[start] != '（' {
-                return false;
-            }
-            let mut depth = 0i32;
-            for &ch in &chars[start..] {
-                match ch {
-                    '（' => depth += 1,
-                    '）' => depth -= 1,
-                    _ => {}
-                }
-                if depth < 0 {
-                    return false;
-                }
-            }
-            depth == 0
-        });
-    match split {
-        Some(start) => {
-            let head: String = chars[..start].iter().collect();
-            let tail: String = chars[start..].iter().collect();
-            vec![
-                format!("{indent}{}", head.trim_end()),
-                format!("{indent}// {tail}"),
-            ]
-        }
-        None => vec![full],
-    }
-}
-
-fn split_long_comment_lines(markdown: &str, is_zh: bool) -> String {
-    let mut out: Vec<String> = Vec::new();
-    let mut fenced = false;
-    let mut in_code = false;
-    for line in markdown.split('\n') {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("```") {
-            fenced = !fenced;
-            let info = trimmed.trim_start_matches('`').trim();
-            in_code = fenced && matches!(info, "rust" | "rust,ignore" | "js" | "javascript" | "ts");
-            out.push(line.to_string());
-            continue;
-        }
-        let body = line.trim_end_matches('\r');
-        if !in_code || display_width(body) <= 84 {
-            out.push(body.to_string());
-            continue;
-        }
-        let indent = body[..body.len() - body.trim_start().len()].to_string();
-        // the last `//` that follows at least two spaces of code
-        let trailing = body.rmatch_indices("//").find(|(pos, _)| {
-            let before = body[..*pos].trim_end();
-            !before.is_empty()
-                && !before.starts_with("//")
-                && body[..*pos].len() - before.len() >= 2
-        });
-        if let Some((pos, _)) = trailing {
-            let comment = body[pos..].trim_start();
-            out.extend(split_gloss(comment, &indent, is_zh));
-            out.push(body[..pos].trim_end().to_string());
-        } else if body.trim_start().starts_with("//") {
-            out.extend(split_gloss(body.trim_start(), &indent, is_zh));
-        } else {
-            out.push(body.to_string());
-        }
-    }
-    out.join("\n")
-}
-
 /// Build EPUB for a single book (English or Chinese).
 ///
 /// For Chinese: renders Mermaid diagrams to PNG, replaces code blocks with image references.
@@ -1812,7 +1519,6 @@ fn build_single_epub(
     for (name, path) in &md_files {
         let content = fs::read_to_string(path).map_err(|e| format!("read {name}: {e}"))?;
         let content = strip_heading_ids(&content);
-        let content = epub_markdown(&content, is_zh);
         let processed = if mermaid_re.is_match(&content) {
             process_mermaid_blocks(&content, &mut mermaid_counter, &images_dir, &mermaid_re)
         } else {
@@ -1821,14 +1527,8 @@ fn build_single_epub(
         fs::write(src_dir.join(name), processed).map_err(|e| format!("write {name}: {e}"))?;
     }
 
-    // Write CSS and the chapter template (with the edition's language)
+    // Write CSS
     fs::write(work.join("epub-code.css"), EPUB_CSS).map_err(|e| format!("write css: {e}"))?;
-    let lang = if is_zh { "zh-CN" } else { "en" };
-    fs::write(
-        work.join("index.hbs"),
-        EPUB_INDEX_TEMPLATE.replace("{lang}", lang),
-    )
-    .map_err(|e| format!("write index.hbs: {e}"))?;
 
     // Write book.toml
     // NOTE: mdbook-epub uses the title as the EPUB filename, so it must not
@@ -1851,8 +1551,6 @@ build-dir = "book-epub"
 
 [output.epub]
 additional-css = ["epub-code.css"]
-use-default-css = false
-index-template = "index.hbs"
 
 [output.html]
 default-theme = "light"
@@ -2022,10 +1720,7 @@ fn cmd_clean() -> Step {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        absolutize_cross_book_links, replace_icons, retarget_links, split_cells,
-        split_long_comment_lines, stack_wide_tables, strip_heading_ids,
-    };
+    use super::{retarget_links, strip_heading_ids};
 
     #[test]
     fn zh_links_to_sibling_books_point_at_their_chinese_editions() {
@@ -2043,86 +1738,6 @@ mod tests {
         assert_eq!(
             strip_heading_ids(markdown),
             "## 元组和解构\r\n\r\ntext {#keep}\r\n> ### 引用里的标题\n\r\n```rust\r\n// 代码里的 {#not-a-heading}\r\n## 也在代码里 {#no}\r\n```\r\n\r\n### 没有属性的标题\r\n"
-        );
-    }
-
-    #[test]
-    fn emoji_become_plain_text_in_the_epub() {
-        let zh = "> **📖 名词解释**（看不懂没关系）\n\
-                  > **难度：** 🟡 中级\n\
-                  <summary><strong>🏋️ 练习：修复</strong>（点击展开）</summary>\n\
-                  <summary>🔑 参考答案</summary>\n\
-                  > 📌 **另请参阅：** [第 7.1 章]\n\
-                  **1. 引言与动机** 🟢\n\
-                  // ❌ error[E0382]：用了被移走的值\n\
-                  println!(\"✅ 没问题\");";
-        assert_eq!(
-            replace_icons(zh, true),
-            "> **名词解释**（看不懂没关系）\n\
-             > **难度：** 中级\n\
-             <summary><strong>练习：修复</strong>（点击展开）</summary>\n\
-             <summary>参考答案</summary>\n\
-             > **另请参阅：** [第 7.1 章]\n\
-             **1. 引言与动机** （入门）\n\
-             // × error[E0382]：用了被移走的值\n\
-             println!(\"√ 没问题\");"
-        );
-        assert_eq!(
-            replace_icons("> **Difficulty:** 🟡 Intermediate\n| 🟢 | done", false),
-            "> **Difficulty:** Intermediate\n|  (Beginner) | done"
-        );
-    }
-
-    #[test]
-    fn wide_tables_become_lists_and_narrow_tables_stay() {
-        let markdown = "| 工具 | 作用 | 对应的 Node 工具 |\n|---|---|---|\n\
-                        | cargo | 管家工具 | npm |\n| `mdbook` | 生成书 \\| 网站 | — |\n\n\
-                        | JavaScript | Rust |\n|---|---|\n| `a.slice(1, 3)` | `&a[1..3]` |\n\n\
-                        ```text\n| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |\n```";
-        assert_eq!(
-            stack_wide_tables(markdown),
-            "- **cargo**<br />\n  **作用**：管家工具<br />\n  **对应的 Node 工具**：npm\n\
-             - **`mdbook`**<br />\n  **作用**：生成书 | 网站<br />\n  **对应的 Node 工具**：—\n\n\
-             | JavaScript | Rust |\n|---|---|\n| `a.slice(1, 3)` | `&a[1..3]` |\n\n\
-             ```text\n| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |\n```"
-        );
-        let english = "| Tool | What it does |\n|---|---|\n| cargo | builds |\n";
-        assert_eq!(stack_wide_tables(english), english);
-        assert_eq!(split_cells("| a \\| b | c |"), vec!["a | b", "c"]);
-    }
-
-    #[test]
-    fn long_trailing_comments_move_above_the_code() {
-        let gloss = "（在枚举 `Status` 里找不到叫 `Paused` 的变体、函数或常量，检查一下是不是拼错了）";
-        let long = format!(
-            "    let other = Status::Paused;   // ❌ error[E0599]: no variant found for enum `Status`{gloss}"
-        );
-        let markdown = format!(
-            "```rust\nfn main() {{\n{long}\n    let short = 1;   // fine\n}}\n```\n\n```text\n{long}\n```"
-        );
-        let expected = format!(
-            "```rust\nfn main() {{\n    // ❌ error[E0599]: no variant found for enum `Status`\n    // {gloss}\n    let other = Status::Paused;\n    let short = 1;   // fine\n}}\n```\n\n```text\n{long}\n```"
-        );
-        assert_eq!(split_long_comment_lines(&markdown, true), expected);
-        // the English edition keeps a long quoted message on one line above the code
-        let en = "```rust\nfoo();  // error[E0599]: a long English compiler message that goes on and on and on and on and on\n```";
-        assert_eq!(
-            split_long_comment_lines(en, false),
-            "```rust\n// error[E0599]: a long English compiler message that goes on and on and on and on and on\nfoo();\n```"
-        );
-    }
-
-    #[test]
-    fn cross_book_links_in_an_epub_point_at_the_site() {
-        assert_eq!(
-            absolutize_cross_book_links("见 [Async Rust](../async-book/) 和 [Pin](../async-book/ch04-pin-and-unpin.html#pin)"),
-            "见 [Async Rust](https://hearsay316.github.io/RustTraining/async-book/) 和 [Pin](https://hearsay316.github.io/RustTraining/async-book/ch04-pin-and-unpin.html#pin)"
-        );
-        // a Chinese edition is retargeted first, so the link leads to the other Chinese edition
-        let zh = retarget_links("见 [异步 Rust](../async-book/)");
-        assert_eq!(
-            absolutize_cross_book_links(&zh),
-            "见 [异步 Rust](https://hearsay316.github.io/RustTraining/async-book/zh/)"
         );
     }
 }

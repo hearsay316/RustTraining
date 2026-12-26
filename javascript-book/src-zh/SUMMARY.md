@@ -52,11 +52,3 @@
 # 综合大项目
 
 - [综合大项目：做一个短链接服务](ch17-capstone-project.md)
-    - [毕业项目进阶：保存到文件、删除短链和更多测试](ch17-1-capstone-next-steps.md)
-
----
-
-# 更多实战
-
-- [实战：做一个待办事项命令行工具](ch18-project-todo-cli.md)
-- [实战：并发抓取网页的小爬虫](ch19-project-web-scraper.md)
