@@ -626,7 +626,7 @@ help: the trait `RefFromWasmAbi` is not implemented for `Player`
             [MaybeUninit<f64>]
             [MaybeUninit<i16>]
             [MaybeUninit<i32>]
-          and 22 others
+          and 23 others
   = note: this error originates in the attribute macro `wasm_bindgen` (in Nightly builds, run with -Z macro-backtrace for more info)
 ```
 

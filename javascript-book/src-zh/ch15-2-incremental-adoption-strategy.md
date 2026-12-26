@@ -327,7 +327,7 @@ pub fn slugify(text: String) -> String {
 
 用 `wasm-bindgen` 和 `wasm-pack` 构建出来的 WebAssembly 模块（第 14 章）给出的也是导入进来的函数，而且它是唯一一条 Rust 代码能在浏览器里运行的路线。
 
-打包工具需要什么，取决于 `wasm-pack build` 的 `--target` 选项。用 `--target web` 时（第 14 章就是这么构建的），`init()` 会自己去取 `.wasm` 文件，webpack 和 Vite 都不需要任何设置或插件。默认的 `bundler` 目标没有 `init`：只要写 `import { add } from "./pkg/hello_wasm.js"`，`.wasm` 文件由打包工具去加载。这两种打包工具目前的版本开箱就能做到；旧版本会报错，错误信息里会写明缺的是什么：webpack 5.109.0 之前的版本缺的是设置 `experiments.asyncWebAssembly: true`，Vite 7 和更早的版本缺的是插件 `vite-plugin-wasm`。
+打包工具需要什么，取决于 `wasm-pack build` 的 `--target` 选项。用 `--target web` 时（第 14 章就是这么构建的），`init()` 会自己去取 `.wasm` 文件，webpack 和 Vite 都不需要任何设置或插件。默认的 `bundler` 目标没有 `init`：只要写 `import { add } from "./pkg/hello_wasm.js"`，`.wasm` 文件由打包工具去加载。这两种打包工具目前的版本开箱就能做到；旧版本会报错，错误信息里会写明缺的是什么：webpack 5.109.0 之前的版本缺的是设置 `experiments.asyncWebAssembly: true`，Vite 8.0 和更早的版本缺的是插件 `vite-plugin-wasm`（8.1 起才内置）。
 
 ***
 

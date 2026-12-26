@@ -52,3 +52,11 @@
 # Capstone
 
 - [17. Capstone Project: Build a URL Shortener API](ch17-capstone-project.md)
+    - [Capstone Project, Continued: Save to a File, Delete Short Links and More Tests](ch17-1-capstone-next-steps.md)
+
+---
+
+# More Projects
+
+- [18. Project: Build a To-Do Command-Line Tool](ch18-project-todo-cli.md)
+- [19. Project: A Small Concurrent Web Crawler](ch19-project-web-scraper.md)

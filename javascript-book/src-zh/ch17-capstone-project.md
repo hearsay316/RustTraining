@@ -680,7 +680,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 **提示**：
 
 1. 第 2 章用过 `std::env::args().nth(1)` 读第一个参数，它给的是 `Option<String>`：没给参数时是 `None`。
-2. 把文字变成数字，用第 11 章的 `parse::<u16>()`，它给的是 `Result`。端口用 `u16`，因为端口最大是 65535。
+2. 把文字变成数字，用第 11 章讲过的 `parse`（这里是 `parse::<u16>()`），它给的是 `Result`。端口用 `u16`，因为端口最大是 65535。
 3. `Option` 里套着 `Result`，“没给参数”和“给了但不是数字”要分开处理：`match` 嵌一层就够了（第 6 章）。
 4. 监听地址不再是一个写死的字符串，改用 `format!` 拼出来；打印的那一行也要跟着变。
 5. `cargo run -- 3001` 里的 `--` 是在告诉 Cargo：后面的 `3001` 是给程序的，不是给 Cargo 的（第 2 章讲过）。

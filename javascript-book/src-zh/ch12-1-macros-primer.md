@@ -124,7 +124,7 @@ Rust 这边没有函数能做到这件事，所以改用宏。`macro_rules! tota
 
 编译器按顺序试每一条规则，哪一条先和这次调用对得上，就用哪一条，就像 `match` 用第一条对得上的分支那样。一条都对不上的调用是编译错误：`total!(4; 1)` 会得到 ``no rules expected `;` ``（没有哪条规则预料到分号）。末尾多一个逗号同样对不上；想接受它，就在重复的后面加上 `$(,)?`，表示一个可有可无的逗号。
 
-默认情况下，宏只在定义它的那个模块里管用（模块是第 8 章讲的概念；在这个定义之后才写出来的子模块也算），而且只能在定义之后用。想让同一个 crate 里别的模块也能用它，就在 `macro_rules!` 的上方写 `#[macro_export]`，再在那个模块里写 `use crate::total;`（见 [第 8 章 — crate 和模块](ch08-crates-and-modules.md)）。想看一个宏到底生成了什么代码，可以用 `cargo expand`（见 [第 16.2 章 — Rust 工具生态](ch16-2-rust-tooling-ecosystem.md)）。
+默认情况下，宏只在定义它的那个模块里管用（模块是[第 8 章 — crate 和模块](ch08-crates-and-modules.md)讲的概念；在这个定义之后才写出来的子模块也算），而且只能在定义之后用。想让同一个 crate 里别的模块也能用它，就在 `macro_rules!` 的上方写 `#[macro_export]`，再在那个模块里写 `use crate::total;`。想看一个宏到底生成了什么代码，可以用 `cargo expand`（见 [第 16.2 章 — Rust 工具生态](ch16-2-rust-tooling-ecosystem.md)）。
 
 ### 多条规则：不传参数也可以
 

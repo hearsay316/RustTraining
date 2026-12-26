@@ -418,7 +418,6 @@ warning: called `unwrap` on `result` after checking its variant with `is_ok`
    |
 15 |         if result.is_ok() {                                   // 第一步：问一句“是 Ok 吗？”
    |         ----------------- help: try: `if let Ok(<item>) = result`
-...
 16 |             println!("{}", result.unwrap());                  // 第二步：硬把值取出来 —— 90
    |                            ^^^^^^^^^^^^^^^
    |

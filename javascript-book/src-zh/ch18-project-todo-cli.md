@@ -404,7 +404,7 @@ $ cargo run -- done 9
 Error: no task with id 9
 ```
 
-最后一条命令跑完，cargo 还会在后面补一行 `error: process didn't exit successfully: … (exit code: 1)`（中间省略的是程序的路径）：那是 cargo 在转述“程序以退出码 1 结束”，不是又出了一个错。每条命令都先读 `tasks.json`；改动了清单的命令（`add`、`done`、`remove`）会把清单写回去，所以下一次运行记得上一次的事。第一次运行时还没有 `tasks.json`，`load` 把这当成一张空清单，所以第一件任务的编号是 1。下面为了简短，把 `cargo run -- list` 这样的命令直接写成 `todo list`。`todo done 2` 之后再运行一次 `todo list`，第 2 件后面的 `[ ]` 就变成 `[x]` 了。
+最后一条命令跑完，cargo 还会在后面补一行 `error: process didn't exit successfully: … (exit code: 1)`（中间省略的是程序的路径和命令行参数）：那是 cargo 在转述“程序以退出码 1 结束”，不是又出了一个错。每条命令都先读 `tasks.json`；改动了清单的命令（`add`、`done`、`remove`）会把清单写回去，所以下一次运行记得上一次的事。第一次运行时还没有 `tasks.json`，`load` 把这当成一张空清单，所以第一件任务的编号是 1。下面为了简短，把 `cargo run -- list` 这样的命令直接写成 `todo list`。`todo done 2` 之后再运行一次 `todo list`，第 2 件后面的 `[ ]` 就变成 `[x]` 了。
 
 不带任何参数运行（`cargo run`），clap 会打印帮助：第一行是 `about` 里写的那句 `一个小小的待办事项工具`，然后是 `Usage: todo <COMMAND>` 和子命令的列表，程序以退出码 2 结束，`main` 的第二行不会执行。Usage 那一行写的是程序文件的名字：在 Windows 上是 `todo.exe`，在 macOS 和 Linux 上是 `todo`（第 2 章的 `hello.exe` 也是这样来的）。
 

@@ -297,20 +297,19 @@ fn build_to(dir_name: &str) {
 fn build_book(root: &Path, slug: &str, dest: &Path) -> bool {
     let book_dir = root.join(slug);
     let status = match zh_book(slug) {
-        Some(_) if zh_only(slug) => build_zh_only_book(slug, &book_dir, &dest.join("zh")),
         Some(_) => build_bilingual_book(slug, &book_dir, dest),
         None => mdbook_build(&book_dir, dest),
     };
 
     if status {
-        let edition = if zh_only(slug) {
-            "（仅中文）"
-        } else if zh_book(slug).is_some() {
-            "（英文 + 中文）"
-        } else {
-            ""
-        };
-        println!("  ✓ {slug}{edition}");
+        println!(
+            "  ✓ {slug}{}",
+            if zh_book(slug).is_some() {
+                "（英文 + 中文）"
+            } else {
+                ""
+            }
+        );
     } else {
         eprintln!("  ✗ {slug} 构建失败");
     }
@@ -336,7 +335,7 @@ fn build_bilingual_book(slug: &str, book_dir: &Path, dest: &Path) -> bool {
     }
 
     let zh_work = book_dir.join(".mdbook-zh-work");
-    stage_zh_edition(book_dir, &zh_work, true);
+    stage_zh_edition(book_dir, &zh_work);
     let zh_ok = mdbook_build(&zh_work, &dest.join("zh"));
 
     let _ = fs::remove_dir_all(&zh_work);
@@ -346,24 +345,9 @@ fn build_bilingual_book(slug: &str, book_dir: &Path, dest: &Path) -> bool {
     zh_ok
 }
 
-/// Build only the Chinese edition of a book in `ZH_ONLY_BOOKS`, into `<book>/zh/`
-/// like every other Chinese edition (the landing page links there).
-fn build_zh_only_book(slug: &str, book_dir: &Path, dest: &Path) -> bool {
-    let zh_work = book_dir.join(".mdbook-zh-work");
-    stage_zh_edition(book_dir, &zh_work, false);
-    let ok = mdbook_build(&zh_work, dest);
-
-    let _ = fs::remove_dir_all(&zh_work);
-    if !ok {
-        eprintln!("  ✗ {slug} 中文版构建失败");
-    }
-    ok
-}
-
 /// Copy the Chinese sources and assets of a book into a work directory as an
-/// mdBook project (`book-zh.toml` becomes `book.toml`). The language switcher
-/// is left out when the book has no published English edition to switch to.
-fn stage_zh_edition(book_dir: &Path, zh_work: &Path, with_switcher: bool) {
+/// mdBook project (`book-zh.toml` becomes `book.toml`).
+fn stage_zh_edition(book_dir: &Path, zh_work: &Path) {
     if zh_work.exists() {
         fs::remove_dir_all(zh_work).expect("failed to clean zh work dir");
     }
@@ -373,15 +357,6 @@ fn stage_zh_edition(book_dir: &Path, zh_work: &Path, with_switcher: bool) {
     retarget_zh_links(&zh_work.join("src-zh"));
 
     for file in ZH_ASSETS {
-        if *file == "language-switcher.js" && !with_switcher {
-            // the config still lists the file, so it has to exist
-            fs::write(
-                zh_work.join(file),
-                "// This book is published in Chinese only for now: there is no language switch.\n",
-            )
-            .expect("failed to write switcher stub");
-            continue;
-        }
         fs::copy(book_dir.join(file), zh_work.join(file)).expect("failed to copy zh asset");
     }
     fs::copy(book_dir.join("book-zh.toml"), zh_work.join("book.toml")).expect("failed to copy zh config");
@@ -601,12 +576,6 @@ fn download_links(slug: &str, release: Option<&str>) -> String {
     let Some(base) = release else {
         return String::new();
     };
-    if zh_only(slug) {
-        // no English edition is packaged for this book
-        return format!(
-            r#"<p class="downloads"><span class="nb">下载 / Download：中文版</span> <a href="{base}/{slug}-zh.epub">EPUB</a> · <a href="{base}/{slug}-zh.pdf">PDF</a></p>"#
-        );
-    }
     // The labels are kept on one line so a narrow card never breaks "中文版" apart.
     let mut links = format!(
         r#"<p class="downloads"><span class="nb">下载 / Download：英文版</span> <a href="{base}/{slug}.epub">EPUB</a> · <a href="{base}/{slug}.pdf">PDF</a>"#
@@ -636,16 +605,7 @@ fn write_landing_page(site: &Path) {
       <p>{}</p>"#,
                 book_desc_zh(slug)
             );
-            if zh_only(slug) {
-                // published in Chinese only: one reading link, no "Read in English"
-                format!(
-                    r#"    <div class="card cat-{cat}">
-      {header}
-      <p class="links"><a href="{slug}/zh/">阅读中文版</a><span class="note">英文版暂未发布</span></p>
-      {downloads}
-    </div>"#
-                )
-            } else if zh_book(slug).is_some() {
+            if zh_book(slug).is_some() {
                 format!(
                     r#"    <div class="card cat-{cat}">
       {header}
@@ -1206,15 +1166,6 @@ fn zh_book(slug: &str) -> Option<&'static ZhBook> {
     ZH_BOOKS.iter().find(|book| book.slug == slug)
 }
 
-/// Books that are published in Chinese only for now: their Chinese edition has
-/// moved ahead of the English one, so the English edition is neither built for
-/// the site nor packaged until it is brought back in step. The sources stay.
-const ZH_ONLY_BOOKS: &[&str] = &["javascript-book"];
-
-fn zh_only(slug: &str) -> bool {
-    ZH_ONLY_BOOKS.contains(&slug)
-}
-
 /// Every packaged format (EPUB, PDF) is written to this directory.
 const DIST_DIR: &str = "dist";
 
@@ -1308,7 +1259,7 @@ fn cmd_pack(args: &[String], formats: &[Format]) -> Step {
             eprintln!("  ✗ 找不到 {slug}/ 目录，已跳过");
             continue;
         }
-        if !options.only_zh && !zh_only(slug) {
+        if !options.only_zh {
             editions.push(Edition {
                 slug,
                 title,

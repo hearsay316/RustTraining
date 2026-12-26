@@ -133,7 +133,7 @@ fn main() {
 }
 ```
 
-还有两件小事。一是选项名拼错了，rustfmt 不报错，只提醒一句 `Warning: Unknown configuration option`，后面跟着那个它不认识的名字，然后照默认的设置排版，所以改完配置要看一眼屏幕上有没有这句话。二是想让某一个条目（item，代码里一项一项的东西，比如一个函数）保持你亲手排的样子，就在它上面写 `#[rustfmt::skip]`，相当于 Prettier 的 `// prettier-ignore`：rustfmt 会跳过紧挨着它的那个条目。
+还有两件小事。一是选项名拼错了，rustfmt 不报错，只提醒一句 `Warning: Unknown configuration option`，后面跟着那个它不认识的名字；这一项就按默认值处理，文件里别的选项照样生效，所以改完配置要看一眼屏幕上有没有这句话。二是想让某一个条目（item，代码里一项一项的东西，比如一个函数）保持你亲手排的样子，就在它上面写 `#[rustfmt::skip]`，相当于 Prettier 的 `// prettier-ignore`：rustfmt 会跳过紧挨着它的那个条目。
 
 ### Clippy 和 ESLint
 
