@@ -252,6 +252,138 @@ fn main() {
 
 ***
 
+## 进阶：用最简单的话再说一遍：结构体、方法和 `Vec`
+
+前面两节名词很多。一节讲结构体，一节讲 `Vec`。这一节换成大白话，把三样东西再说一遍。一是结构体是什么，二是方法是什么，三是 `Vec` 和数组差在哪。
+
+> **📖 名词解释**（这一节的词）
+> - **登记表**：结构体（`struct`）的大白话说法。一张印好的表，上面有几个格子。
+> - **格子**：字段（field）的大白话说法。一个格子只放一样东西。
+> - **使用说明**：`impl` 块的大白话说法。贴在登记表的背面，写着这张表会做哪几件事。
+> - **车厢**：列表里一格的大白话说法。格里装的数是元素。
+
+### 结构体：一张印好的登记表
+
+前面打过比方。JavaScript 的对象像一张白纸，想到什么就往上写。Rust 的结构体像一张印好的登记表。表上印着几个格子。格子的名字、每个格子该填什么，都定死了。一人一张。谁也不能自己加格子。
+
+对应到程序里：登记表是结构体，写代码时写成 `struct`。表上的一个格子，是字段。格子旁边印的“这里填文字”“这里填整数”，是这个字段的类型。
+
+```rust
+// Rust —— 一张只有两格的登记表
+struct Cat {
+    name: String,      // 第 1 格：名字。这一格只能放文字
+    age: u32,          // 第 2 格：年龄。这一格只能放整数
+}
+
+fn main() {
+    let cat = Cat { name: String::from("Mimi"), age: 2 };   // 照着表，填一张
+    println!("{} {}", cat.name, cat.age);                   // Mimi 2
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号把第一行注释算进去。注释是中文的，可以不打。不打的话，下面的行号各减 1。
+
+- 第 2 行到第 5 行，是在印这张表。`struct Cat { … }` 读作“定义一种登记表，叫 `Cat`（猫）”。
+- 第 3 行印出第 1 格。格子叫 `name`（名字）。后面的 `String` 说的是：这一格只能放文字。
+- 第 4 行印出第 2 格。格子叫 `age`（年龄）。后面的 `u32` 说的是：这一格只能放整数。
+- 第 8 行是照着表填一张。花括号里给每个格子填上内容。`String::from("Mimi")` 是把引号里的字做成一段文字，第 2 章见过。填好的这一张，起名叫 `cat`。
+- 第 9 行是读格子。`cat.name` 读作“`cat` 这张表的 `name` 那一格”。打印 `Mimi 2`。
+
+现实和电脑有一点不一样。现实里的登记表是纸，印出来就占地方。电脑里放东西的地方叫内存，第 2 章说过。`struct Cat { … }` 这几行只是告诉编译器：“`Cat` 这种表长这样。”它不占内存。第 8 行每写一次 `Cat { … }`，才真的在内存里填出一张。
+
+这张表有两个用处：
+
+- **填错了会被拦下。** 比如把 `age` 那一格填成文字 `"two"`。编译器照着表一查，类型对不上，编译就不过。
+- **不能自己加格子。** 表上没有的格子，写上去就报错。前面的代码试过 `user.role = …`，报的是 `E0609`。
+
+### 方法：这张表会做的事
+
+表印好、填好，还要能办事。比如让一只猫过一次生日，年龄那一格加 1。前面的比喻是：`impl` 块像贴在表格背面的使用说明。这张表能办哪些事，都写在上面。
+
+对应到程序里：使用说明是 `impl` 块。上面写的每一件事，是一个方法。第 3 章说过方法怎么写：用点号调用，写成 `值.方法名()`。
+
+```rust
+// Rust —— 使用说明贴在表的背面：impl Cat { … }
+struct Cat { name: String, age: u32 }
+impl Cat {
+    fn birthday(&mut self) {      // 这件事会改表上的格子，所以写 &mut self
+        self.age += 1;
+    }
+}
+fn main() {
+    let mut cat = Cat { name: String::from("Mimi"), age: 2 };   // 要改它，所以写 mut
+    cat.birthday();                                            // 让 cat 这张表过一次生日
+    println!("{} {}", cat.name, cat.age);                      // Mimi 3
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号照旧，第一行注释算第 1 行。为了省地方，第 2 行把 `Cat` 的两个格子写在了同一行。分开写也行。
+
+- 第 3 行到第 7 行是 `impl Cat { … }`。这是贴在 `Cat` 背面的使用说明。
+- 第 4 行写着它会做的一件事：`birthday`（过生日）。括号里的 `self` 读作“这张表自己”。
+- 第 5 行是这件事的内容：把 `self.age` 加 1。`self.age` 就是“这张表的 `age` 那一格”。
+- 第 9 行填出一张表，起名叫 `cat`。写了 `mut`，原因见下面。
+- 第 10 行是让 `cat` 办这件事，写成 `cat.birthday()`。
+- 第 11 行读格子，打印 `Mimi 3`。年龄真的加了 1。
+
+读这个方法，记住三样：
+
+- **`self` 就是点号前面那张表。** 第 10 行点号前面是 `cat`。所以第 5 行的 `self.age` 就是 `cat.age`。不用自己把 `cat` 写进括号。
+- **`&mut self` 和 `&self` 不一样。** 第 4 章讲过：写 `&mut self`，这件事会改表上的格子。写 `&self`，只是看，不改。`&` 这个符号本身是什么，第 7 章会讲。先照着抄。
+- **会改自己的方法，变量要写 `mut`。** `birthday` 会改 `age`。所以第 9 行是 `let mut cat`。忘了写会怎样？这一章后面的“常见错误”里带你亲眼看一次。
+
+### 回头再看那一段话
+
+前面讲方法的那一节有一段话：“方法的第一个参数是 `self`，它就是 Rust 里的 `this`；`&self` 表示这个方法只读值，`&mut self` 表示它可以改值。”现在翻译成大白话：
+
+- 方法的第一个参数是 `self`。每件事都是“这张表自己”在做。JavaScript 里管这个自己叫 `this`。
+- `&self` 表示这件事只看表上的格子，不改。
+- `&mut self` 表示这件事要改表上的格子。
+
+前面那段 `User` 的代码里，还有一个 `User::guest()`。它的括号里没有 `self`。它不是“这张表会做的事”。它的任务是照着表造出一张新的来。这种函数，前面叫它关联函数。调用它时用 `::`，读作“里面的”，第 2 章讲过。`User::guest()` 就是“`User` 里面的 `guest`”。
+
+### 换一个比方：`Vec` 和数组差在哪
+
+说完登记表，换一个比方。前面把数组和 `Vec` 比作两款玩具火车。一款的车厢是焊死的，出厂几节就是几节。这是数组。另一款随时能在车尾挂上一节，也能把最后一节摘下来。这是 `Vec`。
+
+对应到程序里：一列火车是一个列表。一节车厢是列表里的一格。格里装的数是元素。车厢有几节，是长度，用 `len()` 查。挂上一节是 `push`。数组没有 `push`。
+
+```rust
+// Rust —— 数组：车厢焊死；Vec：能挂能摘
+fn main() {
+    let mut scores = [72, 91, 88];       // 数组：出厂就是 3 节车厢，以后也是 3 节
+    scores[0] = 60;                      // 车厢里的数能换
+    let mut list = vec![72, 91, 88];     // Vec：一开始也是 3 节车厢
+    list.push(45);                       // 能在车尾挂上一节
+    println!("{} {}", scores.len(), list.len());   // 3 4
+}
+```
+
+上面这段 Rust 代码做的事，逐行看：
+
+- 第 3 行造出一个数组 `scores`（分数），里面是 3 个数。方括号 `[ … ]` 造出来的是数组。
+- `scores` 写了 `mut`，因为第 4 行要换它里面的数。要换里面的东西，列表就得声明成可变的，和变量一样。第 3 章说过，不带 `mut` 的变量不能改。
+- 第 4 行把第 1 节车厢里的 72 换成 60。车厢里的数能换，车厢的节数不能变。
+- 第 5 行造出一个 `Vec`，起名叫 `list`（列表）。`vec![ … ]` 造出来的是 `Vec`。一开始也是 3 个数。
+- 第 6 行给 `list` 挂上一节。`list` 也写了 `mut`，因为要往里加车厢。现在它有 4 项。
+- 第 7 行打印两个长度。数组还是 3，`Vec` 变成了 4。
+
+两款差在哪，记三件事：
+
+- **长度。** 数组的长度永远不变。`Vec` 的长度能变。
+- **怎么造。** 数组用方括号 `[72, 91, 88]`。`Vec` 用 `vec![72, 91, 88]`。也能先造一个空的：`Vec::new()`，再用 `push` 一项一项添。
+- **JavaScript 那边只有一款。** JavaScript 的数组会变长。它对应的是 `Vec`，不是数组。
+
+所以平时要一张会变的清单，就用 `Vec`。这一章后面大部分例子用的都是它。`Vec` 还有几个常用的方法，这里只提一句，知道有这么个东西就行：
+
+- `first()` 和 `last()`：交回第一项、最后一项。交回的是一个 `Option`。空列表得到 `None`，不会 panic。
+- `reverse()`：把顺序整个倒过来。
+- `sort()`：按大小排。
+
+`reverse()` 和 `sort()` 改的都是 `Vec` 自己，不另造一个新的。JavaScript 的 `sort()` 默认把每个数当成一段文字，从第一个字起，一个字一个字地比。`1` 排在 `9` 的前面，所以 `10` 和 `100` 都排到了 `9` 的前面，结果是 `[ 10, 100, 9 ]`。Rust 的 `sort()` 按大小比，排完是 `[9, 10, 100]`。
+
+***
+
 ## `HashMap` 对比对象和 `Map`
 
 > **📖 名词解释**（这一节的词）
@@ -369,6 +501,106 @@ fn main() {
 
 Rust 这边的类型写成 `HashMap<String, Vec<String>>`，读作“键是 `String`，值是 `Vec<String>`”，也就是 TypeScript 里写的 `Map<string, string[]>`。因为键和值的类型都是 `String`，循环里拿到的 `list` 和 `item` 却是借来的文字（`&str`），所以要先用 `String::from(…)` 变成 `String`。`or_default()` 和 `or_insert` 是一回事，只是放进去的是这种类型默认的值，对 `Vec` 来说就是一个空列表。所以这一行的效果是：遇到新键就先建列表，遇到已有的键就直接往后加。
 
+### 进阶：登记表里有一格，装着一个 `Vec`
+
+上一节是字典的值套着列表。还有一种是结构体套着列表：登记表的某一格，装着一个 `Vec`。登记表、格子这两个说法，见前面“用最简单的话再说一遍”那一节。这一节用一间教室来看。
+
+> **💡 生活比喻**
+> 一间教室有一张登记表，表上两格。“教室名称”那一格只写一句话。“学生名单”那一格装着一张名单，名单能一直往下接。每来一个学生，就在名单上添一张他自己的登记表。
+>
+> 对应到程序里：教室的登记表是结构体 `Classroom`，那一格是字段 `students`，格子里装的 `Vec<Student>` 是名单，名单上的每一项是一个 `Student` 登记表。
+
+先看 JavaScript。对象里有一格装着数组，数组里每一项又是一个对象：
+
+```js
+// JavaScript —— 对象里有一格装着数组，数组里每一项又是一个对象
+const classroom = {
+  name: "Grade 9",
+  students: [],                    // 这一格装着一个数组，一开始是空的
+  enroll(name, score) { this.students.push({ name: name, score: score }); },   // 一个方法：招生
+};
+classroom.enroll("Ada", 92);
+classroom.enroll("Linus", 58);
+console.log(classroom.name, classroom.students.length, classroom.students[0].name);
+// Grade 9 2 Ada
+```
+
+上面这段 JavaScript 代码做的事：`classroom`（教室）是一个对象，有两格。`name` 是一段文字 `Grade 9`（九年级）。`students`（学生们）是一个数组，一开始是空的。写在对象里的函数 `enroll`（招生）是一个方法。`this.students.push(…)` 是往这个对象自己的 `students` 数组里添一项。添进去的每一项 `{ name: name, score: score }` 又是一个小对象。最后一行打印三样：教室名、学生人数、第一个学生的名字。
+
+Rust 这边分两步看。先看名单本身。名单是一个 `Vec`，每一项是一张 `Student` 登记表：
+
+```rust
+// Rust —— 名单是一个 Vec，名单上每一项是一张 Student 登记表
+struct Student { name: String, score: u32 }
+
+fn main() {
+    let mut students = Vec::new();                         // 一张空名单
+    students.push(Student { name: String::from("Ada"), score: 92 });    // 添一个学生
+    students.push(Student { name: String::from("Linus"), score: 58 });  // 再添一个
+    println!("{} students", students.len());               // 2 students
+    println!("{} {}", students[1].name, students[1].score);   // Linus 58 —— 第 2 个学生的两格
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号把第一行注释算进去。注释可以不打，不打的话，下面的行号各减 1。
+
+- 第 2 行定义 `Student`（学生）登记表。它有两格：`name`（名字）和 `score`（分数）。为了省地方写在一行，分开写也行。
+- 第 5 行用 `Vec::new()` 造一个空列表，起名叫 `students`。`::` 读作“里面的”，第 2 章讲过。
+- 前面说过，光写一个空的 `Vec::new()`，类型必须写出来。因为编译器猜不出这个列表里要装什么。
+- 这里不用写类型。因为第 6 行马上往里放了一个 `Student`。编译器从这一行看出来：`students` 是 `Vec<Student>`。
+- `Vec<Student>` 读作“一个列表，每一项是一个 `Student`”。尖括号里写的是“每一项是什么”。
+- 第 6 行是填一张 `Student` 登记表，放进名单。`push` 的括号里，就是填表的那句 `Student { … }`。
+- 第 7 行再放一个。
+- 第 8 行打印人数：`2 students`。
+- 第 9 行读第 2 个学生的两格，打印 `Linus 58`。这一行分三层，下面分开说。
+
+第 9 行的三层，从里往外读：
+
+- `students[1]` 是名单上下标 1 的那一项，也就是第 2 个学生。下标从 0 数起，第 1 个是 `students[0]`。
+- `students[1].name` 是这个学生的 `name` 那一格，`Linus`。
+- 整行把这一格和 `score` 那一格一起打印，中间一个空格：`Linus 58`。
+
+再把名单装进教室的登记表，并且把“招生”写成表背面的一件事。把上一段代码整个换成下面这一段，再运行：
+
+```rust
+// Rust —— 教室的登记表，有一格装着名单；“招生”写在表背面
+struct Student { name: String, score: u32 }
+struct Classroom { name: String, students: Vec<Student> }     // 这一格装着一个 Vec
+impl Classroom {
+    fn enroll(&mut self, student: Student) { self.students.push(student); }   // 招生：会改名单，所以写 &mut self
+}
+fn main() {
+    let mut class = Classroom { name: String::from("Grade 9"), students: Vec::new() };
+    class.enroll(Student { name: String::from("Ada"), score: 92 });
+    println!("{}: {} got {}", class.name, class.students[0].name, class.students[0].score);   // Grade 9: Ada got 92
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号照旧，第一行注释算第 1 行：
+
+- 第 3 行定义教室的登记表 `Classroom`。它有两格。`name` 是教室名。`students` 这一格装着一个 `Vec<Student>`。
+- 第 4 行到第 6 行是 `impl Classroom { … }`，也就是贴在背面的使用说明。
+- 第 5 行是它会做的一件事：`enroll`。这件事只有一句话，就写在了同一行。分成三行写也行，样子和前面的 `birthday` 一样。
+- 第 5 行的括号里有两样。`&mut self` 说这件事会改自己。`student: Student` 说要交给它一张填好的学生登记表。
+- 花括号里是这件事的内容：把交进来的那张表，放进名单。`self.students` 是“这张表的 `students` 那一格”，也就是名单。
+- 第 8 行填出一张教室登记表，起名叫 `class`。`students` 那一格填的是一个空名单 `Vec::new()`。
+- 这里的 `Vec::new()` 也不用写类型。因为第 3 行已经在这一格旁边写明了：装的是 `Vec<Student>`。
+- 第 9 行是让 `class` 招一个学生。括号里先填好一张 `Student` 表，再交给它。
+- 第 10 行读格子，打印 `Grade 9: Ada got 92`。`got` 是“得了”。
+
+第 10 行最长，分开读。引号后面跟着三样东西，用逗号隔开：
+
+- 第 1 样是 `class.name`，教室名。它填进第 1 个 `{}`。
+- 第 2 样是 `class.students[0].name`，第一个学生的名字。它填进第 2 个 `{}`。
+- 第 2 样从左往右分三步读。`class.students` 是 `class` 这张表的 `students` 那一格，也就是名单。`[0]` 是名单上第一个。`.name` 是他的名字那一格。
+- 第 3 样是 `class.students[0].score`，他的分数那一格。它填进第 3 个 `{}`。
+
+几处要留意：
+
+- **`class` 要写 `mut`。** `enroll` 会改名单，名单在 `class` 这张表上。所以第 8 行写的是 `let mut class`。
+- **交进去的是一张填好的表。** `Student` 的 `name` 那一格，类型是 `String`。所以第 9 行填的是 `String::from("Ada")`。
+- **在 `main` 里也能直接往名单里添。** 写 `class.students.push(…)`。第 5 行花括号里写的是 `self.students.push(student)`。那里的 `self`，就是调用这个方法的 `class`。两处说的是同一张表上的同一格。包进 `enroll` 这样的方法，是为了读起来顺。
+
 ### 速查表：JavaScript 和 Rust 里的集合
 
 | 任务 | JavaScript | Rust |
@@ -381,6 +613,233 @@ Rust 这边的类型写成 `HashMap<String, Vec<String>>`，读作“键是 `Str
 | 字典：按键安全地读 | `obj[k]` 得到 `undefined` | `map.get(&k)` 得到 `Option<&V>` |
 | 计数 | `obj[k] = (obj[k] ?? 0) + 1` | `*map.entry(k).or_insert(0) += 1` |
 | 不重复的值 | `Set` | `HashSet<T>` |
+
+***
+
+## 进阶：这一章常见的三个错误
+
+这一章的代码里，有结构体，有方法，有 `Vec`，还有更新语法。最容易卡住人的是三个小地方。下面一个一个看。
+
+下面几段是写错的代码，看它错在哪就行。想亲眼看报错，就把它换进 `hello` 项目的 `src/main.rs`，运行一次，看完换回下一段。操作办法和第 4 章一样：
+
+- 先把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。
+- 用文件资源管理器打开 `hello` 文件夹。在地址栏输入 `powershell`，按回车。提示符的最后是 `hello`，就说明对了。
+- 在这个窗口里运行 `cargo run`。第一行中文注释可以不打，不打的话报错里的行号各减 1。
+
+编译没通过时，程序不会运行，屏幕上只有报错。第 2 章说过，看报错只看三处。`error:` 开头的那一行是结论。`-->` 开头的那一行是地点。代码下面的箭头指出位置。
+
+下面的报错是照 Windows 的屏幕抄的。路径里的斜杠是 `\`，像 `src\main.rs`。macOS 和 Linux 上，同一个文件写成 `src/main.rs`，斜杠方向相反。两种斜杠都会见到，说的是同一个文件。
+
+这一节数行，有三种说法：
+
+- **代码第 N 行**：你打进 `main.rs` 的行。第一行注释也算一行。
+- **报错第 N 行**：书里引的那段报错，从 `error:` 那一行数起。
+- **屏幕第 N 行**：程序运行时打印到屏幕上的行。空行也算一行。
+
+### 错误一：调用会改自己的方法，变量却忘了 `mut`
+
+第 4 章讲过一条规矩：方法写成 `&mut self`，它就会改自己。调用它的那个变量，必须声明成 `mut`。下面是写错的代码：
+
+```rust,ignore
+// Rust —— ❌ 想让计数器加 1，可 visits 没有写 mut
+struct Counter { value: u32 }
+impl Counter {
+    fn increment(&mut self) {      // increment 会改 value，所以写 &mut self
+        self.value += 1;
+    }
+}
+fn main() {
+    let visits = Counter { value: 0 };   // visits 是一个计数器，一开始是 0
+    visits.increment();                  // increment 要改 visits，编译器不让
+    println!("{}", visits.value);
+}
+```
+
+`Counter`（计数器）就是第 4 章那个计数器。`visits`（访问次数）是它的一个值。`increment` 是“加 1”。编译器报的错，只留重要的几行：
+
+```text
+error[E0596]: cannot borrow `visits` as mutable, as it is not declared as mutable
+  --> src\main.rs:10:5
+10 |     visits.increment();                  // increment 要改 visits，编译器不让
+   |     ^^^^^^ cannot borrow as mutable
+help: consider changing this to be mutable
+ 9 |     let mut visits = Counter { value: 0 };   // visits 是一个计数器，一开始是 0
+   |         +++
+```
+
+屏幕上有几行只画着一个竖线，书里没印出来。按三处来看：
+
+- **结论**（报错第 1 行）：`visits` 没有声明成可变的，所以不能改它。`E0596` 是这类错误的编号，不用背。
+- **地点**（报错第 2 行）：`src\main.rs:10:5`，代码第 10 行、第 5 个字符。数的时候，空格也算。没打第一行注释的话，行号减 1。
+- **箭头**（报错第 4 行）：`^^^^^^` 指着 `visits.increment()` 这一行里的 `visits`。出事的就是这个变量。
+
+结论那行里，`borrow` 这个词第 7 章会讲。这里先看后半句。`it is not declared as mutable` 的意思是“它没有声明成可变的”。`E0596` 第 3 章说过一次。那时是 `cart` 没写 `mut`，连 `push` 都不行。`push` 也是一个会改自己的方法。
+
+报错后面还跟着 `help`（帮助）。`consider changing this to be mutable` 是说“考虑把这个变量改成可变的”。下面摘出了代码第 9 行。这一行已经改好了，`let` 后面多了 `mut`。最后一行的 `+++` 画在 `mut` 底下，是说“在这里加上它”。
+
+为什么错：`increment` 的括号里写的是 `&mut self`。第 4 章讲过，这是说“这件事要改自己”。可 `visits` 没有写 `mut`。第 3 章讲过，不带 `mut` 的变量不能改。改不了，编译器就拦下来。
+
+怎样改：照 `help` 说的，代码第 9 行的 `let` 后面加上 `mut`：
+
+```rust
+// Rust —— ✅ 要改它，就在 let 后面加上 mut
+struct Counter { value: u32 }
+impl Counter {
+    fn increment(&mut self) {
+        self.value += 1;
+    }
+}
+fn main() {
+    let mut visits = Counter { value: 0 };   // 加了 mut：这个计数器可以改了
+    visits.increment();
+    println!("{}", visits.value);            // 1
+}
+```
+
+上面这段 Rust 代码做的事：`visits` 加了 `mut`。调用一次 `increment`，`value` 加 1。最后打印 `1`。
+
+### 错误二：`Vec` 的下标超出了范围
+
+第 4 章的常见错误里见过一次越界。那时越界的是数组，程序跑到一半停下了。`Vec` 也一样。下面是写错的代码：
+
+```rust,ignore
+// Rust —— ⚠️ 下标 3 已经超出了最后一个
+fn main() {
+    let cart = vec!["apple", "bread"];     // 只有 2 项，下标是 0 和 1
+    println!("start");                     // 先打印一行，证明程序跑起来了
+    println!("{}", cart[3]);               // 这一行会出事
+    println!("done");                      // 这一行永远走不到
+}
+```
+
+`start` 是“开始”，`done` 是“做完了”。这一次编译能通过，程序也跑起来了。可它跑到一半停下，屏幕上是：
+
+```text
+start
+
+thread 'main' (18764) panicked at src\main.rs:5:24:
+index out of bounds: the len is 2 but the index is 3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+
+这段话一行一行读：
+
+1. **屏幕第 1 行，`start`。** 程序确实跑起来了，代码第 4 行没问题。
+2. **屏幕第 2 行，空行。** 不用管它。
+3. **屏幕第 3 行，`thread 'main' (18764) panicked at src\main.rs:5:24:`。** 这一行最长，下面分三条讲。
+4. **屏幕第 4 行，`index out of bounds: the len is 2 but the index is 3`。** 这是结论。`index` 是下标，`out of bounds` 是超出范围。后半句是说：长度是 2，下标却是 3。
+5. **屏幕第 5 行，`note: run with …`。** `note` 是提示。它的意思是：想看程序是从哪里一路走到这里的，运行前要先设置一个叫 `RUST_BACKTRACE` 的环境变量。环境变量第 2 章讲过。现在用不着，先不管。
+
+屏幕第 3 行分三条讲：
+
+- **`thread 'main'`。** 这是“名叫 `main` 的线程”。第 2 章讲过，线程是进程里真正干活的那个。你的 `hello` 只有这一个线程。
+- **`(18764)`。** 这是线程的编号，每次运行都不一样。有的 Rust 版本不打印这一对括号。
+- **`panicked at src\main.rs:5:24:`。** `panicked` 是“崩了”。Rust 把程序崩溃叫 panic，第 3 章说过。后面是地点：代码第 5 行、第 24 个字符。数下去正好是 `cart[3]` 里方括号 `[` 的位置。出事的就是这一处：到下标 3 去取东西。
+
+屏幕上最后还有一行。它是 cargo 说的，不是你的程序说的：
+
+```text
+error: process didn't exit successfully: `target\debug\hello.exe` (exit code: 101)
+```
+
+它的意思是：程序没有正常结束。中间的 `target\debug\hello.exe` 是你的程序文件。`exit code: 101` 是程序停下时留下的编号。`101` 的意思就是“panic 了”。macOS 和 Linux 上，这个路径写成 `target/debug/hello`，没有 `.exe`。
+
+为什么错：`cart` 只有 2 项，下标是 0 和 1。下标 3 那里没有东西。JavaScript 里 `cart[3]` 会给出 `undefined`，不报错。Rust 不给 `undefined`，直接停下。
+
+为什么编译器没拦住：前面说过，数组里明明白白写出来的越界下标，编译器直接报错。对 `Vec`，同样的写法编译器不拦，要到运行时才 panic。差别在长度。数组的长度，写代码的时候就定死了，编译器查得到。`Vec` 的长度要到运行的时候才知道，编译器查不了。
+
+怎样改：下标可能超出范围时，用 `get` 先问一句。`get` 交回一个 `Option`，这一章前面说过它是安全的取法。下标是程序算出来的时候，比如循环里的 `i`，就用 `get`：
+
+```rust
+// Rust —— ✅ 先用 get 问一句：有这一项吗
+fn main() {
+    let cart = vec!["apple", "bread"];
+    println!("{:?}", cart.get(3));          // None —— 没有这一项，程序照常往下走
+    if let Some(item) = cart.get(1) {       // 有的话，把这一项交给 item
+        println!("found {item}");           // found bread
+    }
+    println!("done");                       // done —— 这一行走到了
+}
+```
+
+上面这段 Rust 代码做的事，逐行看：
+
+- 代码第 4 行问下标 3 有没有东西。`cart.get(3)` 交回来的是 `None`。它是一个盒子，要用 `{:?}` 才能打印，第 3 章说过。打印 `None`，程序照常往下走。
+- 代码第 5 行的 `if let` 写法，前面 `stock.get("milk")` 那里见过。`cart.get(1)` 交回来的是 `Some("bread")`，一个装着东西的盒子。
+- `Some(item)` 是把这个盒子拆开，把里面的 `"bread"` 交给一个新起的名字 `item`（一项）。盒子是 `None` 时，花括号里的代码不运行。
+- 代码第 6 行打印 `item`。`item` 是文字本身，不是盒子，用 `{item}` 就能打印。`{item}` 是写了名字的占位符，第 3 章说过。
+- 代码第 8 行打印 `done`，它走到了。
+
+### 错误三：更新语法的最后一个格子后面，忘了写 `..`
+
+更新语法前面讲过。造一个新值时，没写的格子从 `..` 后面那个值里拿。`..base` 要写在最后一个格子的后面，中间加一个逗号。漏了它会怎样？下面是写错的代码：
+
+```rust,ignore
+// Rust —— ❌ 想让 age 照抄 base 的，却漏了 ..base
+struct Pet {
+    name: String,
+    age: u32,
+}
+
+fn main() {
+    let base = Pet { name: String::from("Mimi"), age: 2 };
+    let kitten = Pet { name: String::from("Momo") };   // 少了 ..base
+    println!("{} {}", kitten.name, kitten.age);
+}
+```
+
+`Pet`（宠物）是一张两格的登记表。`base`（基底值）是照着它填好的一张。`kitten`（小猫）是想造的另一张。编译器说：
+
+```text
+error[E0063]: missing field `age` in initializer of `Pet`
+ --> src\main.rs:9:18
+  |
+9 |     let kitten = Pet { name: String::from("Momo") };   // 少了 ..base
+  |                  ^^^ missing `age`
+```
+
+按三处来看：
+
+- **结论**（报错第 1 行）：造 `Pet` 的时候，漏了 `age` 这一格。`E0063` 是这类错误的编号，不用背。
+- **地点**（报错第 2 行）：`src\main.rs:9:18`，代码第 9 行、第 18 个字符。指的是 `Pet` 这个词。
+- **箭头**（报错第 5 行）：`^^^` 指着 `Pet { … }` 开头的 `Pet`。旁边的 `missing age` 就是“少了 `age`”。
+
+为什么错：登记表的格子必须全部填满。`Pet` 有两格。代码第 9 行只填了 `name`，`age` 空着。你本想让 `age` 照抄 `base` 的。可那句 `..base` 没写，编译器不知道。
+
+怎样改：在最后一个格子后面补上 `..base`：
+
+```rust
+// Rust —— ✅ 最后一个格子后面写上 ..base：没写的格子从 base 里拿
+struct Pet {
+    name: String,
+    age: u32,
+}
+
+fn main() {
+    let base = Pet { name: String::from("Mimi"), age: 2 };
+    let kitten = Pet { name: String::from("Momo"), ..base };   // age 没写：拿 base 的
+    println!("{} {}", kitten.name, kitten.age);                // Momo 2
+}
+```
+
+上面这段 Rust 代码做的事：代码第 9 行造 `kitten`。`name` 那一格填 `Momo`。`..base` 的意思是“其余的格子从 `base` 里拿”。`age` 没写，就拿 `base` 的 2。打印 `Momo 2`。
+
+三段都试完，把 `hello` 项目里的 `main.rs` 改回去。`main` 里只留原来那一行 `println!("Hello, world!");`。
+
+### JavaScript 里，这三件事都不报错
+
+```js
+// JavaScript —— 同样三件事，JavaScript 一件也不报错
+const counter = { value: 0, increment() { this.value += 1; } };
+counter.increment();                     // 没写任何 mut，照样能改自己
+const cart = ["apple", "bread"];
+console.log(cart[3]);                    // undefined —— 没有这一项，也不报错
+const base = { name: "Mimi", age: 2 };
+const kitten = { name: "Momo" };         // 少写一格，也不报错
+console.log(counter.value, kitten.age);  // 1 undefined
+```
+
+上面这段 JavaScript 代码做的事，三处对应上面的三个错误。代码第 3 行调用会改自己的方法，不需要 `mut`。代码第 5 行读不存在的下标，得到 `undefined`。代码第 7 行的对象少了一格 `age`，`kitten.age` 就是 `undefined`。JavaScript 当场不报。错要等到后面去用的时候才发现。Rust 把三件事都拦下了。错误一和错误三，编译器在编译时就拦住。错误二要等程序跑起来，可是一跑到那一行就停下，不会带着错接着走。
 
 > 📌 **另请参阅：** [第 6 章 — 枚举与模式匹配](ch06-enums-and-pattern-matching.md) 讲 `Option` 和 `match`；[第 7 章 — 所有权与借用](ch07-ownership-and-borrowing.md) 解释移动和引用；[第 12 章 — 闭包和迭代器](ch12-closures-and-iterators.md) 展示 `iter()` 还能做什么。
 
@@ -450,6 +909,117 @@ fn main() {
 ```
 
 **关键要点**：结构体负责装数据，`impl` 块负责装“这些数据能做的事”。一个接收 `&[CartItem]` 的函数可以处理整个 `Vec`，却不用把它拿走。`find_item` 交回来的东西和 `HashMap::get` 交回来的是同一种：一个 `Option`，里面是指向某一件商品的引用，商品本身还留在购物车里。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：给分数登记表添一个方法</strong>（点击展开）</summary>
+
+**挑战**：游戏里有一个分数，装在一张只有一格的登记表里。给它写一个方法 `add`，能加上奖励分。让分数加两次，打印最后的分数。
+
+1. 先做准备：
+   - 把输入法切到英文。
+   - 在 `hello` 文件夹里打开终端。办法照这一章“常见错误”开头说的做。提示符的最后要是 `hello`。
+   - 把 `src/main.rs` 换成下面的骨架。中文注释可以不打。
+
+```rust,ignore
+struct Score { points: u32 }             // 一张只有一格的登记表：分数
+impl Score {
+    fn add(&mut self, bonus: u32) {      // add：加上 bonus（奖励分）。会改自己，所以写 &mut self
+        /* ① */                          // 让 self.points 加上 bonus
+    }
+}
+fn main() {
+    let mut score = Score { points: 60 };
+    /* ② */                              // 让 score 加 5 分
+    score.add(10);
+    println!("{}", score.points);        // 75
+}
+```
+
+2. 把两处 `/*  */` 换成真正的代码。`/*  */` 是一个空位：整个删掉，把代码写在原来的地方。这段代码没有第一行的说明注释，下面的行号不用减。
+3. `Score` 是“分数”，`points` 是“分”，`bonus` 是“奖励分”。提示：① 写 `self.points += bonus;`。`self.points` 是“这张表的 `points` 那一格”。② 不给代码。想一想“用最简单的话再说一遍”那一节里的 `cat.birthday()`。点号前面写哪张表，点号后面写方法名。`add` 要一个奖励分，写在括号里。
+4. 运行 `cargo run`，应该只打印一行：`75`。
+5. 再想一想：把代码第 8 行的 `mut` 去掉，再运行。会看到哪个编号的报错？看完把 `mut` 加回去。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+struct Score { points: u32 }             // 一张只有一格的登记表：分数
+impl Score {
+    fn add(&mut self, bonus: u32) {      // add：加上 bonus（奖励分）。会改自己，所以写 &mut self
+        self.points += bonus;            // ① 让 self.points 加上 bonus
+    }
+}
+fn main() {
+    let mut score = Score { points: 60 };
+    score.add(5);                        // ② 让 score 加 5 分
+    score.add(10);
+    println!("{}", score.points);        // 75
+}
+```
+
+第 5 步会看到 `E0596`。它就是“常见错误”里的错误一。`score` 没有写 `mut`，`add` 却要改它。
+
+**关键要点**：方法写在 `impl` 块里。括号里写 `&mut self`，这件事就会改自己。调用它的那个变量得写 `mut`。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：算全班的平均分</strong>（点击展开）</summary>
+
+**挑战**：一张名单上有两个学生，每人一张登记表，记着名字和分数。算出他们的平均分。
+
+1. 把 `hello` 项目里的 `src/main.rs` 换成下面的骨架，中文注释可以不打。把一处 `/*  */` 换成真正的代码。行号不用减。
+
+```rust,ignore
+struct Student { name: String, score: u32 }
+fn main() {
+    let mut students = Vec::new();       // 一张名单，一开始是空的
+    students.push(Student { name: String::from("Ada"), score: 92 });
+    students.push(Student { name: String::from("Linus"), score: 58 });
+    let mut total = 0;
+    for student in &students {           // 一个一个看名单上的学生。& 先照着抄
+        println!("{}: {}", student.name, student.score);   // Ada: 92，然后是 Linus: 58
+        /* ① */                          // 把这个学生的分数加进 total
+    }
+    println!("{}", total as f64 / students.len() as f64);   // 75 —— 平均分
+}
+```
+
+2. 先认几个词：
+   - `total` 是“总分”。
+   - `student` 是“正在看的这个学生”。
+   - 最后一行的 `as f64` 第 3 章讲过：整数相除会砍掉小数，先变成小数再除。
+   - `&` 是什么，第 7 章会讲，先照着抄。
+3. 提示：① 不给代码。第 4 章“三种循环，怎么选”那一节把 1 到 4 加起来，循环里写的是 `sum += n;`。照它的样子写，两边都要换。左边的 `sum` 换成这里的 `total`。右边的 `n` 换成“这个学生的 `score` 那一格”。
+4. 运行 `cargo run`，打印三行：`Ada: 92`、`Linus: 58`、`75`。
+5. 再想一想：及格线是 60 分。想在循环里打印不及格的名单，该加一个怎样的 `if`？
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+struct Student { name: String, score: u32 }
+fn main() {
+    let mut students = Vec::new();       // 一张名单，一开始是空的
+    students.push(Student { name: String::from("Ada"), score: 92 });
+    students.push(Student { name: String::from("Linus"), score: 58 });
+    let mut total = 0;
+    for student in &students {           // 一个一个看名单上的学生。& 先照着抄
+        println!("{}: {}", student.name, student.score);   // Ada: 92，然后是 Linus: 58
+        total += student.score;          // ① 把这个学生的分数加进 total
+    }
+    println!("{}", total as f64 / students.len() as f64);   // 75 —— 平均分
+}
+```
+
+第 5 步：在循环里加一个 `if`，条件是 `student.score < 60`。成立就打印 `student.name`。这段名单里会打印 `Linus`。
+
+**关键要点**：`Vec` 里能装登记表。`for student in &students` 是一个一个看名单上的项。`student.score` 是当前这一项的 `score` 那一格。
 
 </details>
 </details>
