@@ -117,6 +117,162 @@ fn main() {
 
 ***
 
+## 进阶：`From` 是一张清单，`Into` 是它的另一面
+
+前面那一节一口气讲了 `From`、`Into`，还有参数上的 `impl Into<String>`。这一节用最简单的话重讲一遍。一共三件事：`From` 是什么；`Into` 从哪来；`?` 为什么会自动用它。
+
+> **📖 名词解释**（这一节的词）
+> - **`From`**：一张能力清单，上面写着“怎样从别的东西做出我”。“我”就是 `for` 后面那个类型。`impl From<u32> for Minutes` 说的是“怎样从 `u32` 做出 `Minutes`”。
+> - **`Into`**：同一件事的反面，说的是“我能变成别的什么”。这里“我”是要变成别人的那个类型。`u32` 能变成 `Minutes`，用起来写成 `90.into()`。`Into` 不用自己写：写了 `From`，`Into` 就自动有了。
+> - **尖括号**：小于号 `<` 和大于号 `>`，中间夹着类型的名字。`From<u32>` 的尖括号里，写的是“从哪种东西来”。
+> - **目标类型**：要变成的那一种类型。比如把 `u32` 变成 `Minutes`，`Minutes` 就是目标类型。
+
+### 同一个转换头，两面各贴一张标签
+
+本章开头打过插头和转换头的比方。类型是形状不同的插头。转换一次，就得挑一个转换头。开头把 `From`、`Into`、`TryFrom`、`as` 四样都叫转换头。这一节只看其中的一样：`From`。更具体些，是一份写好的 `impl From`。它有正反两面，各贴着一张标签。一面是 `From`，另一面是 `Into`。
+
+> **💡 生活比喻**
+> 一个转换头，正反两面各贴一张标签。贴在 `From` 那一面的，写着“从 u32 过来”。贴在 `Into` 那一面的，写着“到 Minutes 去”。做转换头的人只做一次。两张标签是一起贴好的，不用做两个。
+>
+> 对应到程序里：转换头是一份 `impl From<u32> for Minutes`。贴着 `From` 标签的那一面朝着 `Minutes`，用起来写成 `Minutes::from(90)`。贴着 `Into` 标签的那一面朝着 `u32`，用起来写成 `90.into()`。`Into` 这张标签是标准库自动贴上去的。
+
+先看 `Minutes` 这一面的标签怎么用。`Minutes` 表示时长，单位是分钟：
+
+```rust
+// Rust —— 写一份 From，into() 就自动能用
+struct Minutes(u32);                        // 时长，单位是分钟
+impl From<u32> for Minutes {                // 读作：从一个 u32 做出一个 Minutes
+    fn from(n: u32) -> Self {
+        Minutes(n)                          // 把数字包起来
+    }
+}
+fn main() {
+    let a = Minutes::from(90);              // 用 From：from 写在 Minutes 名下
+    let b: Minutes = 90.into();             // 用 Into：我们没写过 into，它自己就有
+    println!("{} {}", a.0, b.0);            // 90 90
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号把第一行注释算进去。
+
+- 第 2 行定义 `Minutes`。它是一个结构体，里面只包着一个 `u32`。写法和第 10.1 章的 `Users` 一样。
+- 第 3 到 7 行是一份签字的声明（第 10 章的说法），也就是那个转换头。
+- 第 3 行读作：“从一个 `u32` 做出一个 `Minutes` 的办法，写在下面”。尖括号里的 `u32` 是“从哪种东西来”。`for` 后面的 `Minutes` 是“变成哪种东西”。
+- 第 4 行 `fn from(n: u32) -> Self {`。清单 `From` 上只有一个方法，叫 `from`。它收一个 `u32`，在这里叫 `n`。`n` 是 number（数字）的缩写。`Self` 就是 `for` 后面的那个类型，也就是 `Minutes`。
+- 第 5 行 `Minutes(n)` 把数字包起来，交出一个 `Minutes`。
+- 第 9 行 `Minutes::from(90)`。`::` 读作“里面的”。`Minutes` 里面有一个 `from`。交进去 `90`，交回来一个 `Minutes`。
+- 第 10 行 `90.into()`。这个 `into` 我们没有写过。等号左边的 `: Minutes` 是在说：要变成 `Minutes`。
+- 第 11 行打印两个时长里面的数字。`a.0` 是“`a` 里包着的那样东西”，第 10.1 章写过 `self.0`。两次都打印 `90`。
+
+第 9 行和第 10 行做的是同一件事。一个用 `From` 那面的标签，一个用 `Into` 那面的标签。
+
+### `Into` 是白送的
+
+第 10 行的 `into()` 从哪来？标准库里有一段泛型实现。前面讲过这个词：一口气为一整类类型写的 `impl`。它说的是：只要“`T` 能做成 `U`”成立，“`T` 就能变成 `U`”也自动成立。`T` 和 `U` 只是两个类型的代号，换成别的字母也行。所以写了 `impl From<u32> for Minutes`，`90.into()` 就能用了。
+
+`into()` 转过头去调用的，还是我们写的那个 `from`。两面的标签，走的是同一段代码。
+
+第 10 行为什么要写 `: Minutes`？因为 `into()` 自己不说要变成什么。数字 `90` 能变成好几种东西：`i64`、`f64`、`Minutes`，都行。编译器不知道你想要哪一种。所以要在旁边写出目标类型。忘了写，编译器报 `E0283`。它的意思是 `type annotations needed`（需要写明类型）。这个编号这一章前面没见过。
+
+还有一条规矩：不是什么转换都能写成 `From`。`From` 承诺一定成功。文字变成数字可能失败，比如 `"http"` 变不成数字。所以它不能写成 `From`，得用 `parse()`。数字变成文字也不行。前面那一节说过，那是“打印”，不是“转换”。
+
+### `?` 为什么会自动用它
+
+第 9 章讲 `?` 时留了一句话。`?` 往回交的错误，得装得进函数返回的错误类型里。有两种情况装得进。一种是两边本来就是同一种类型。另一种是手里这种错误，能自己变成要交回的那种类型。“能自己变成”，靠的就是 `From`。
+
+第 9 章说过，`?` 出了错就“原样往回交”。那是第一种情况。这一小节讲第二种。函数可能拿到一种错误，却说好了要交回另一种。这时 `?` 会去挑转换头。看一段代码：
+
+```rust
+// Rust —— ? 发现错误类型对不上，就用 From 换一下
+use std::num::ParseIntError;                              // parse 失败时交回的错误类型
+struct MinutesError(String);                              // parse_minutes 自己的错误类型
+impl From<ParseIntError> for MinutesError {               // 声明：ParseIntError 能做成 MinutesError
+    fn from(error: ParseIntError) -> Self { MinutesError(format!("not a number: {error}")) }
+}
+fn parse_minutes(text: &str) -> Result<u32, MinutesError> {
+    Ok(text.parse::<u32>()?)                              // 出错时，? 先调用上面的 from，再返回
+}
+fn main() {
+    println!("{}", parse_minutes("http").unwrap_err().0);   // not a number: invalid digit found in string
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。
+
+- 第 2 行 `use std::num::ParseIntError;`。`use` 是把一个名字请进来，第 8 章讲过。`std` 是 Rust 自带的工具箱，装好 Rust 就有。`num` 是 `std` 里面管数字的一个模块。`::` 读作“里面的”。这一行说的是：std 里面的 num 里面，放着 `ParseIntError`，把它请进来。它是 `parse()` 失败时交回的错误类型。
+- 第 3 行定义 `MinutesError`。它是一个结构体，里面包着一段文字。它是下面这个函数自己的错误类型。
+- 第 4 到 6 行是一份签字的声明：`ParseIntError` 能做成 `MinutesError`。
+- 第 5 行是 `from` 的签名和它的做法，写在了一行。签名就是函数的第一行，写着它收什么、交回什么。
+- 上一段代码把做法分三行写。这里做法只有一句，所以和签名写在了一行。两种写的是同一个意思。
+- 做法是：把出错的原因写成一段文字，装进 `MinutesError`。`error`（错误）就是交进来的那个 `ParseIntError`。`not a number` 是“不是数字”。
+- 第 7 行是函数的签名。`text`（文字）是交进来的参数。`-> Result<u32, MinutesError>` 读作“要么交回一个 `u32`，要么交回一个 `MinutesError`”。
+- 第 8 行分两层。里面一层，`text.parse::<u32>()` 把文字变成数字。`::<u32>` 是在告诉 `parse()` 要变成哪种数字，第 9 章用过。它后面跟着 `?`。外面一层，`Ok(…)` 把成功拿到的数字装好，交回去。
+- 第 11 行传入 `"http"`。它变不成数字。`unwrap_err()` 的意思是“打开盒子，要里面的 `Err`”。`.0` 取出 `MinutesError` 里包着的那段文字，打印出来。`not a number: invalid digit found in string` 是“不是数字：文字里有变不成数字的字符”。
+
+第 8 行的 `?`，在出错时做了三步：
+
+1. 看到 `Err`，错误类型是 `ParseIntError`。
+2. 看函数的签名。第 7 行说，要交回的错误类型是 `MinutesError`。两种类型对不上。
+3. 找转换头：有没有 `impl From<ParseIntError> for MinutesError`？有，就是第 4 到 6 行。调用它的 `from`，把错误换成 `MinutesError`，再往回交。
+
+传入能变成数字的文字时，不出错，`from` 根本不会被调用。找不到那个转换头呢？编译器报 `E0277`。这一章后面的“进阶：这一章常见的三个错误”里，错误一带你看一次。
+
+记住两句：写 `From`，不写 `Into`。`?` 在出错时，会拿 `From` 把错误换成函数要交回的类型。
+
+***
+
+## 进阶（选读）：一个参数，收两种类型
+
+读不懂可以先跳过。
+
+前面“一个参数，接收好几种类型”那一节的 `shout`，参数写的是 `impl Into<String>`。它只收能变成 `String` 的类型，数字 `42` 不收。JavaScript 没有这条界线。加号一碰到文字，就把另一头的东西也变成文字。
+
+```js
+// JavaScript —— 加号碰到文字，就把另一头的东西也变成文字
+function label(name, value) {
+  return name + "=" + value;
+}
+console.log(label("count", 3));        // count=3
+console.log(label("list", [1, 2]));    // list=1,2
+console.log(label("missing", null));   // missing=null
+```
+
+上面这段 JavaScript 代码做的事：`label`（贴标签）用加号把三样东西接成一段文字。三样是：名字、一个等号、值。它没有说 `value` 该是什么类型。所以数字 `3`、数组 `[1, 2]`、`null` 都能传进去。`count`（计数）、`list`（列表）、`missing`（缺失）是三次传进去的名字。`null` 的意思是“这里没有值”。加号一碰到文字，就把另一头也变成文字。数组变成 `"1,2"`，`null` 变成 `"null"`。
+
+在 Rust 里，“要文字”有两种不同的需求。各有一个写法：
+
+```rust
+// Rust —— 要一个 String，参数写 impl Into<String>；只是要打印，参数写 impl Display
+fn label(name: impl Into<String>, value: impl std::fmt::Display) -> String {
+    format!("{}={}", name.into(), value)
+}
+fn main() {
+    println!("{}", label("count", 3));                   // count=3
+    println!("{}", label(String::from("price"), 9.99));  // price=9.99
+    println!("{}", label("ok", true));                   // ok=true
+    // println!("{}", label("list", vec![1, 2]));        // ❌ error[E0277]: `Vec<{integer}>` doesn't implement `std::fmt::Display`（列表没有 Display）
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号把第一行注释算进去。`name` 是名字，`value` 是值。`count`（计数）、`price`（价格）、`ok`（好）是三次调用传进去的名字。
+
+- 第 2 行，两个参数，两种要求。`name: impl Into<String>` 的意思是“能变成 `String` 的类型都收”，和前面的 `shout` 一样。
+- `value: impl std::fmt::Display` 的意思是“能打印的类型都收”。`impl Display` 是第 10 章的写法：参数的类型是一个空格，约束是 `Display`。
+- 为什么 `Into` 直接写名字，`Display` 却写全名 `std::fmt::Display`？有些名字，Rust 自动替每个程序请了进来。`Into`、`From`、`String`、`Vec` 都是这样。`Display` 没有被自动请进来。它放在 `std` 里面的 `fmt` 模块里。要用它，得写全名，或者先 `use`。这里写的是全名。`::` 读作“里面的”。
+- 第 3 行，`name.into()` 真的做出一个新的 `String`。`value` 不转换，只交给 `{}` 去打印。
+- 第 6 行，传数字 `3`。它只是被打印，所以能收。
+- 第 7 行，第一个参数传的是 `String`。它也能收。因为标准库给每一种类型都写了一份“从自己做出自己”的 `From`。`String` 变成 `String`，什么都没变。
+- 第 9 行，传一个列表。`vec![1, 2]` 造的就是一个列表。报错里的 `Vec<{integer}>` 说的就是它。`Vec` 是“列表”这种类型的名字。`{integer}` 是编译器的写法，意思是“还没定下是哪种整数”。`doesn't implement` 是“没有实现”。编译器报 `E0277`，这一行只能注释掉。
+- 有人说：列表能用 `{:?}` 打印，把第 3 行打印 `value` 的那个 `{}` 改成 `{:?}` 不就行了？能编译，可打印出来是“给程序员看”的样子。比如文字 `ok` 会带上引号，打印成 `"ok"`。这不是我们要的样子。所以列表不传给这个函数。
+
+记住这条分工：要拿到一个 `String`，参数写 `impl Into<String>`。只是要打印，参数写 `impl Display`。前面的 `shout(42)` 会失败，因为 `shout` 要的是 `String`，而 `42` 变不成 `String`。`label("count", 3)` 能成功，因为 `3` 在这里只被打印。
+
+为什么说数字变成文字是“打印”，不是“转换”？数字和文字是两种东西。同一个数字写成文字，写法也不止一种，比如 `3` 和 `3.0`。所以标准库里没有 `From<i32> for String`。`to_string()` 也在做转换，它靠的是 `Display` 这张清单。这里说“只是要打印”，指的是用 `{}` 打印这一步。这一步把值印进一段文字，不会交回一个 `String` 让你拿去用。
+
+顺带一句：参数写了 `impl Into<…>`，函数就成了泛型函数。每一种传进来的类型，编译器都要各编译一份，第 10 章讲过。所以确实要收好几种类型时才这么写。只收一种的时候，直接写出那种类型更清楚。
+
+***
+
 ## TryFrom：可能失败的转换
 
 > **📖 名词解释**
@@ -201,6 +357,73 @@ fn main() {
 运行这段程序，三次调用依次打印 `localhost on port 8080`（主机 `localhost`，端口 8080）、`error: invalid digit found in string`（文字里没有数字）和 `error: number too large to fit in target type`（数字太大，目标类型装不下）。
 
 `config_from` 里一共有四次转换：`&str` 到 `i32`，走的是 `parse()`；`i32` 到 `u16`，走的是 `TryFrom`；`&str` 到 `String`，走的是 `From`；还有——只在出错的时候才发生的——错误到 `Box<dyn Error>`，走的同样是 `From`。正因为有最后这一条，两个 `?` 才不需要 `map_err`：`?` 会把它拿到的错误通过 `From` 转换成函数的错误类型，而 `Box<dyn Error>`（第 9 章）可以从任何错误类型构造出来。`thiserror` 的 `#[from]` 属性（第 9 章）用的是同一套办法：它替你写一个 `impl From<ParseIntError> for ConfigError`（`ConfigError` 就是第 9 章里那个自己定义的错误类型），然后由 `?` 去调用它。`"http"` 在 `parse` 那一步失败，`"70000"` 在 `try_from` 那一步失败，每一次失败都让函数当场停下。
+
+***
+
+## 进阶（选读）：把规则写进类型里
+
+读不懂可以先跳过。
+
+前面 `Hour` 那段代码，`TryFrom` 里写的是一条范围规则：0 到 23 才算一个小时。真实的程序里，这样的规则到处都是。用户名不能是空的。邮箱里要有 `@`。先看 JavaScript 里通常怎么写。
+
+```js
+// JavaScript —— “名字不能是空的”这条规则，每一处用到名字的地方都得自己记得检查
+function signUp(rawName) {
+  const name = rawName.trim();
+  if (name.length === 0) return null;       // 这里记得检查了
+  return `welcome, ${name}`;
+}
+function rename(user, rawName) {
+  return `${user} is now "${rawName.trim()}"`;   // 这里忘了检查
+}
+console.log(signUp("   "));                 // null
+console.log(rename("Ada", "   "));          // Ada is now ""
+```
+
+上面这段 JavaScript 代码做的事：`signUp`（注册）先去掉名字两头的空格，存进 `name`。去空格用的是 `trim()`。`const` 是在定义一个变量，而且以后不能再给它换值。再看 `name` 剩下几个字符，`length` 是“长度”。一个都不剩，就交回 `null`，意思是“这里没有值”。`===` 是 JavaScript 的严格相等，相当于 Rust 的 `==`。不空，就拼出一句 `welcome, 某某`，`welcome` 是“欢迎”。`rename`（改名）也要用名字，可它忘了检查。它只去掉空格，就拼出一句“某某 is now 某名字”，`is now` 是“现在是”。于是一个只有空格的名字，顺顺当当地混了过去。
+
+问题不在程序员粗心。问题在规则没有固定的地方。每个用到名字的函数都得自己重写一遍检查。哪个函数忘了写，哪里就漏。Rust 的办法是把规则写进一次转换里。谁想做出这种值，都得经过这一次转换。
+
+```rust
+// Rust —— 规则只写在 TryFrom 里一次：空的名字做不出 UserName
+#[derive(Debug)]                                 // 让 UserName 能用 {:?} 打印，第 3 章见过
+struct UserName(String);                         // 用户名：里面包着一段文字
+impl TryFrom<String> for UserName {              // 从 String 做出 UserName，可能失败
+    type Error = String;                         // 失败时交回一段文字，说明原因
+    fn try_from(raw: String) -> Result<Self, Self::Error> {
+        if raw.trim().is_empty() {               // 去掉两头的空格，还剩东西吗
+            return Err(String::from("the name is empty"));   // 什么都不剩：拒绝
+        }
+        Ok(UserName(raw.trim().to_string()))     // 不空的：去掉空格，复制一份包起来
+    }
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号把第一行注释算进去。它和前面 `Hour` 的写法是同一个形状，只是规则换了一条。
+
+- 第 2 行 `#[derive(Debug)]`，让 `UserName` 能用 `{:?}` 打印。
+- 第 3 行定义 `UserName`。它是一个结构体，里面包着一段文字。
+- 第 4 到 12 行是一份签字的声明：从一个 `String` 做出 `UserName`，可能失败。用的清单是 `TryFrom`，前面 `Hour` 讲过。
+- 第 5 行 `type Error = String;`。这是在声明：失败时，`Err` 里装的是一段文字。前面 `Hour` 也写了这一行。
+- 第 6 行是 `try_from` 的签名，也就是它的第一行。它收一个 `String`，在这里叫 `raw`（原始的，指用户原来交上来的那段文字）。它交回一个 `Result`。
+- 第 6 行的 `Self::Error` 读作“Self 里面的 Error”，指的就是第 5 行那个 `String`。写成 `Result<Self, String>` 也行。两种写法是一回事，这里照着 `Hour` 写。
+- 第 7 行 `raw.trim().is_empty()` 分两步。先去掉 `raw` 两头的空格。`is_empty()` 再问一句：还剩东西吗？
+- 第 8 行，什么都不剩，就交回 `Err`，里面是一句说明。`the name is empty` 是“名字是空的”。`return` 是“现在就交回，函数到此为止”，第 4 章讲过。
+- 第 10 行，不空，就交回 `Ok`。两种交回的写法这里都有。第 8 行在中间，交回以后函数就得停下，所以写了 `return`。第 10 行是最后一行，不写分号，就是把值交给函数外面，第 4 章讲过。
+- 第 10 行还分两步。`raw.trim()` 借来一段去掉空格的文字。它还挂在 `raw` 里面，不是 `UserName` 自己的。`to_string()` 把它复制一份，做成一个新的 `String`。`UserName` 要自己保管一段文字，所以复制这一份，再包进去。
+
+这一段只有声明，单独放着不能运行。把上面这一段和下面这段 `main` 一起换进 `hello` 项目的 `src/main.rs`。上面那段在前，下面这段在后，中间空一行。然后在 `hello` 文件夹里运行 `cargo run`。
+
+```rust,ignore
+fn main() {
+    println!("{:?}", UserName::try_from(String::from("  Ada  ")));   // Ok(UserName("Ada"))
+    println!("{:?}", UserName::try_from(String::from("   ")));       // Err("the name is empty")
+}
+```
+
+屏幕上先是一条警告，后面才是两行输出。警告写着 field 0 is never read，意思是“字段 0 从来没被读过”。这个例子只把整个 `UserName` 打印出来，没有单独去读它里面的文字。编译器觉得那段文字多余。它不影响运行，不用管。再看两行输出。`"  Ada  "` 两头有空格，中间有字，合格。`{:?}` 把 `Ok` 和里面的 `UserName("Ada")` 一起印了出来。`"   "` 只有空格，去掉以后什么都不剩，被拒绝了。
+
+更重要的区别在转换之后。想写一个像 `rename` 那样的函数，可以让它的参数就是 `UserName`。调用的人必须先做一次转换，才交得出这个参数。转换就是检查。规则只在 `try_from` 里写了一次。到处调用它，就到处都有检查。
 
 ***
 
@@ -314,6 +537,176 @@ fn main() {
 | `70000` 就是一个普通的数字 | `u16::try_from(70000_i32)` 是一个 `Err`；`70000_i32 as u16` 是 `4464` |
 | `1n + 1`（`1n` 是 JavaScript 里大整数的写法）会抛出异常：用 `Number(…)` 或 `BigInt(…)` 转换 | `1_i64 + 1_i32` 编译不过：用 `i64::from(n)`、`n.try_into()?` 或 `n as i64` 转换 |
 
+***
+
+## 进阶：这一章常见的三个错误
+
+这一章的报错，多半和转换有关。下面三个，几乎人人都会遇到一次。错误一是 `?` 要换一种错误，却找不到 `From`。错误二是该写 `From` 的地方写了 `Into`，再补上 `From` 就撞车了。错误三是想给别人的类型补一份 `From`。看报错还是只看三处。`error:` 那行是结论。`-->` 那行是地点。代码下面的箭头指出位置。
+
+先把输入法切到英文。下面几段是写错的代码，看它错在哪就行。想亲眼看报错，就把它换进 `hello` 项目的 `src/main.rs`，在 `hello` 文件夹里运行 `cargo run`。提示符的最后必须是 `hello`。看完把它换下来，再换下一段。第一行中文注释可以不打，不打的话报错里的行号各减 1。
+
+### 错误一：那个类型没有 `From`，转换做不成
+
+前面“`?` 为什么会自动用它”那一小节说过：出错时，`?` 会去找 `From`。找到了，才把错误换成函数要交回的类型。找不到呢？把那一小节最后一段代码里的 `use` 那一行和 `impl From` 那一块删掉，就是下面这段：
+
+```rust,ignore
+// Rust —— ❌ MinutesError 没有声明它能从 ParseIntError 变过来
+struct MinutesError(String);                         // parse_minutes 自己的错误类型
+fn parse_minutes(text: &str) -> Result<u32, MinutesError> {
+    Ok(text.parse::<u32>()?)                         // parse 出错时交回的是 ParseIntError，不是 MinutesError
+}
+fn main() {
+    println!("{}", parse_minutes("http").unwrap_err().0);
+}
+```
+
+编号 `E0277`，第 10 章见过。报错很长，只留下要紧的几行，中间略去了几行：
+
+```text
+error[E0277]: `?` couldn't convert the error to `MinutesError`
+ --> src/main.rs:4:27
+  |
+4 |     Ok(text.parse::<u32>()?)
+  |             --------------^ the trait `From<ParseIntError>` is not implemented for `MinutesError`
+note: `MinutesError` needs to implement `From<ParseIntError>`
+  = note: the question mark operation (`?`) implicitly performs a conversion on the error value using the `From` trait
+```
+
+按三处来看。代码框第一行是注释，`?` 在第 4 行：
+
+- **结论**（第一行）：`?` 没法把错误换成 `MinutesError`。`couldn't convert` 是“换不成”。
+- **地点**（第二行）：`src/main.rs:4:27`，第 4 行，`?` 所在的那一行。
+- **箭头**：`--------------` 画在 `parse::<u32>()` 下面。`^` 指着 `?`。旁边那句是说：`From<ParseIntError>` 这张清单，`MinutesError` 没有实现。
+
+最后两行都是 `note`（说明）。第一行直说原因：`MinutesError` 得实现 `From<ParseIntError>`。第二行说的是 `?` 在背后做的事。翻译过来是：问号运算符会用 `From` 这个 trait，悄悄地把错误值换一种类型。
+
+为什么错：`parse` 失败时交回的错误是 `ParseIntError`。函数说好了交回 `MinutesError`。`?` 要找一个从 `ParseIntError` 到 `MinutesError` 的转换头。你的代码里没有这一份，它就做不成。
+
+怎样改，两个办法。
+
+办法一，写 `From`。给 `MinutesError` 补一份签字的声明。改对的代码，就是前面那一小节的最后一段代码。和那段相比，这里少了两样。一样是开头请 `ParseIntError` 进来的那行 `use`。另一样是中间 `impl From<ParseIntError> for MinutesError` 那一块。从那段代码里把这两样照原样抄过来就行。以后凡是交回 `MinutesError` 的函数，里面的 `?` 都能用上它。
+
+办法二，手动换。不写 `From`，在 `?` 的前面用 `map_err`。第 9 章讲过它：
+
+```rust
+// Rust —— ✅ 不写 From，用 map_err 手动换
+struct MinutesError(String);                         // parse_minutes 自己的错误类型
+fn parse_minutes(text: &str) -> Result<u32, MinutesError> {
+    let minutes = text.parse::<u32>()                // 失败时，里面的错误是 ParseIntError
+        .map_err(|error| MinutesError(format!("not a number: {error}")))?;   // 手动换成 MinutesError
+    Ok(minutes)
+}
+fn main() {
+    println!("{}", parse_minutes("http").unwrap_err().0);   // not a number: invalid digit found in string
+}
+```
+
+上面这段 Rust 代码做的事：和写错的那段相比，改的是第 4 到 6 行。第 4、5 两行是同一句代码。一行写不下，就从点前面断开：第 4 行末尾不写分号，第 5 行用 `.` 开头，接着写。`text.parse::<u32>()` 后面接上 `.map_err(…)`，再接 `?`。`.map_err(…)` 只在失败时起作用。它的括号里是一段小函数，写成 `|error| …`。竖线中间的 `error`，是给交进来的错误起的名字。箭头后面是它交回的东西：一个 `MinutesError`。这样 `ParseIntError` 就换成了 `MinutesError`。换好了，`?` 看到类型对得上，就直接往回交。第 6 行 `Ok(minutes)` 没有分号，是把值交给函数外面，第 4 章讲过。运行它，打印 `not a number: invalid digit found in string`（不是数字：文字里有变不成数字的字符）。
+
+两种办法怎么选：同一句 `parse()?` 在好几个函数里都出现，就写 `From`。写一次，处处能用。只在一处用，两种都行。
+
+顺带一句：用 `into()` 时也会碰到同一类报错，编号也是 `E0277`。比如 `Minutes` 只有 `From<u32>`，却写 `let m: Minutes = "90".into();`。它的第一行，就是第 10 章错误二那句 `the trait bound … is not satisfied`。这个例子不能靠补 `From` 来改。文字可能变不成数字，会失败的转换不写成 `From`。该用 `parse()`，或者这一章前面的 `TryFrom`。
+
+### 错误二：该写 `From`，却写了 `Into`
+
+想把 `u32` 变成 `Minutes`，该写的是 `impl From<u32> for Minutes`。有人照着 `Into` 那句“把我变成别的东西”，写了 `impl Into<Minutes> for u32`。这一份单独放着，编译器不拦。可是后来再照着书补上 `From`，两份就撞车了：
+
+```rust,ignore
+// Rust —— ❌ 写了 From，又自己写了一份 Into
+struct Minutes(u32);                        // 时长，单位是分钟
+impl From<u32> for Minutes {                // 这一份是对的
+    fn from(n: u32) -> Self { Minutes(n) }
+}
+impl Into<Minutes> for u32 {                // 这一份多余：Into 是白送的
+    fn into(self) -> Minutes { Minutes(self) }
+}
+fn main() {
+    let m: Minutes = 90.into();             // 用 into() 造一个 Minutes
+    println!("{}", m.0);
+}
+```
+
+编号 `E0119`，这一章前面没见过。报错也删过几行，中间的空行略去了：
+
+```text
+error[E0119]: conflicting implementations of trait `Into<Minutes>` for type `u32`
+ --> src/main.rs:6:1
+  |
+6 | impl Into<Minutes> for u32 {                // 这一份多余：Into 是白送的
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: conflicting implementation in crate `core`:
+          - impl<T, U> Into<U> for T
+            where U: From<T>;
+```
+
+按三处来看。代码框第一行是注释，出事的是第 6 行：
+
+- **结论**（第一行）：`Into<Minutes>` 这张清单，给 `u32` 写了两份实现，互相冲突。`conflicting` 是“冲突的”，`implementations` 是“实现”。
+- **地点**（第二行）：`src/main.rs:6:1`，第 6 行，自己写的那份 `impl Into`。
+- **箭头**：`^^^^^^^^^^^^^^^^^^^^^^^^^` 指着 `impl Into<Minutes> for u32` 这几个字。
+
+下面几行 `note`（说明）说的是：已经有一份和你冲突的实现，写在 `core` 里。`core` 是标准库最里面的那一部分，把它当成标准库就行。最后那行 `impl<T, U> Into<U> for T where U: From<T>`，分两截读。前半截 `impl<T, U> Into<U> for T` 说的是“给 `T` 写一份 `Into<U>`”。`where` 是“条件是”的意思，第 10.1 章讲过它。后半截 `U: From<T>` 是条件：`U` 能从 `T` 做出来。`T` 和 `U` 只是两个类型的代号。合起来就是：只要 `U` 能从 `T` 做出来，`T` 就自动能变成 `U`。这正是前面说的那条规定：写了 `From`，`Into` 就自动有了。你写的那份 `Into`，和白送的那份，是同一样东西。
+
+为什么错：第 3 到 5 行写了 `From<u32> for Minutes`。标准库马上自动给 `u32` 贴上了 `Into<Minutes>` 的标签。第 6 到 8 行又给同一个类型贴同一张标签。编译器不知道该听哪一份的，所以干脆不让贴。
+
+怎样改：把第 6 到 8 行整个删掉，只留 `From`。删掉以后，第 10 行的 `90.into()` 照样能用。改对的完整写法，就是前面“`From` 是一张清单”那一节的第一段代码。
+
+记住：实现的时候写 `From`，不写 `Into`。读 `From` 的时候看两头：`for` 后面是要变成的那种类型，尖括号里是从哪种来。`Into` 正好反过来：`for` 后面是从哪种来，尖括号里是要变成哪种。刚才的 `impl Into<Minutes> for u32`，说的就是 `u32` 能变成 `Minutes`。
+
+### 错误三：给别人的类型补 `From`
+
+前面说过，标准库里没有 `From<i32> for String`。有人想自己补上：
+
+```rust,ignore
+// Rust —— ❌ 想给标准库的 String 补一个 From<i32>
+impl From<i32> for String {                 // i32 和 String 都是标准库的，不是自己写的
+    fn from(n: i32) -> Self {
+        n.to_string()                       // 数字变成文字，其实是“打印”
+    }
+}
+fn main() {
+    let text = String::from(7);             // 想让一个 i32 直接变成文字
+    println!("{text}");
+}
+```
+
+编号 `E0117`，这一章前面也没见过。报错只留前 8 行：
+
+```text
+error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate
+ --> src/main.rs:2:1
+  |
+2 | impl From<i32> for String {                 // i32 和 String 都是标准库的，不是自己写的
+  | ^^^^^---------^^^^^------
+  |      |             |
+  |      |             `String` is not defined in the current crate
+  |      this is not defined in the current crate because this is a foreign trait
+```
+
+按三处来看。代码框第一行是注释，出事的是第 2 行：
+
+- **结论**（第一行）：只有自己 crate 里的 trait，才能给不是自己写的类型写实现。`crate` 第 10 章讲过，相当于一个包。报错里的 `defined outside of the crate` 是“定义在 crate 外面”。
+- **地点**（第二行）：`src/main.rs:2:1`，第 2 行。
+- **箭头**：这一行有四段记号，一段一段对着代码看。开头的 `^^^^^` 画在 `impl` 和它后面的空格下面。接着的 `---------` 画在 `From<i32>` 下面。中间的 `^^^^^` 画在 `for` 和两边的空格下面。最后的 `------` 画在 `String` 下面。
+
+画 `-` 的只有两段：`From<i32>` 和 `String`。报错说的就是这两样。画 `^` 的两段只是把它们隔开，不用管。
+
+记号那一行下面还有三行。第一行里有两个 `|`，是两根小竖线。一根立在 `From` 的 `F` 下面。另一根立在 `String` 的 `S` 下面。后两行是两句说明，各接在一根竖线下面。先看接在 `String` 下的那一句。它写着 `String` is not defined in the current crate。意思是：`String` 不是你在这个包里定义的。接在 `From` 下面的那句里有 `foreign trait`，是“别人的 trait”。`From` 是标准库的，也不是你定义的。
+
+为什么错：第 10 章讲过一条规矩。trait 或者类型，至少有一个是在你这个 crate 里定义的，你才能写 `impl`。放到 `From` 上：`for` 后面的类型和尖括号里的类型，至少有一个是你自己写的。这里 `i32` 和 `String` 都是标准库的。两个都不是你的，就不能写。换成 `&str` 也一样。`impl From<i32> for &str` 报的是同一个错，因为 `&str` 也是标准库的。
+
+怎样改：这份 `From` 补不上。数字变成文字，本来就该用 `to_string()`：
+
+```rust
+// Rust —— ✅ 数字变成文字，用 to_string()，不用 From
+fn main() {
+    let text = 7.to_string();               // 7 是 i32。to_string() 是“打印”，第 10 章见过
+    println!("{text}");                     // 7
+}
+```
+
+上面这段 Rust 代码做的事：第 3 行在 `7` 后面写 `.to_string()`，做出文字 `"7"`。运行它，打印 `7`。真要一个“从数字做出来”的自己写的类型，就用第 10 章的新类型。自己定义一个小结构体，给它写 `From`。
+
 > 📌 **另请参阅：** [第 9 章 — 错误处理](ch09-error-handling.md) 讲 `?`、`map_err` 和 `Box<dyn Error>`；[第 10.1 章 — 泛型约束](ch10-1-generic-constraints.md) 更深入地讲泛型实现；[第 14 章 — 不安全的 Rust 与 WebAssembly](ch14-unsafe-rust-and-webassembly.md) 讲 `unsafe`，要顺着 `as` 做出来的裸指针（直接记着内存地址的指针）读出它指向的值，就得用到 `unsafe`。
 
 ---
@@ -403,6 +796,149 @@ fn main() {
 ```
 
 **关键要点**：`TryFrom<&str>` 把解析和范围检查放在了同一个地方。之后每一处 `Port::try_from(text)?` 都同时得到这两样检查，这样构造出来的 `Port` 永远是一个合法的端口。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：一个参数，两种类型都能收</strong>（点击展开）</summary>
+
+**挑战**：写一个函数 `describe`（描述）。它的参数既能收一个 `u32`，也能收一个 `Minutes`。两种都打印出“多少分钟”。`Minutes` 就是前面“`From` 是一张清单”那一节里的时长，单位是分钟。
+
+1. 看一眼终端的提示符。
+   - 如果它的最后是某个项目的名字，先输入 `cd ..`，回到上一级文件夹。`cd ..` 的意思就是“回到上一级文件夹”。
+   - 然后用 `cargo new describe` 创建项目。再输入 `cd describe`，进入这个项目。`cd describe` 的意思是“进入 `describe` 文件夹”。
+   - 下面的命令都在这个窗口里运行。
+2. 用编辑器打开 `describe` 项目里的 `src/main.rs`，和第 2 章打开 `hello` 的 `main.rs` 是同一个办法。先把输入法切到英文。把 `src/main.rs` 整个换成下面两段，段和段中间空一行。注释可以不打。两段里一共有三处 `/*  */`。`/*  */` 是一个空位：把 `/*`、`*/` 连同中间的空格整个删掉，把代码写在原来的地方。下面说到哪一行，都用那一行开头的字来指，不数行号。
+
+```rust,ignore
+// Rust —— 一个参数，两种类型都能收
+struct Minutes(u32);                                     // 时长，单位是分钟
+/*  */                                                   // (1) 声明：从一个 u32 做出一个 Minutes
+    fn from(n: u32) -> Self {
+        /*  */                                           // (2) 把 n 包起来，交出一个 Minutes
+    }
+}
+```
+
+```rust,ignore
+fn describe(minutes: impl Into<Minutes>) -> String {     // 能变成 Minutes 的类型都收
+    let minutes: Minutes = /*  */;                       // (3) 真正变成 Minutes
+    format!("{} minutes", minutes.0)
+}
+fn main() {
+    println!("{}", describe(90));                        // 90 minutes
+    println!("{}", describe(Minutes(45)));               // 45 minutes
+}
+```
+
+3. 先看懂给出的部分：
+   - `struct Minutes(u32);` 那一行定义 `Minutes`，和前面那一节里的一样。它是一个结构体，里面包着一个 `u32`。
+   - 第一段里从 (1) 到它下面单独一个 `}`，是把那一节里的 `impl From<u32> for Minutes { … }` 挖空了两处。(1) 是它的第一行。(2) 是 `from` 的做法。
+   - 第二段的 `fn describe(minutes: impl Into<Minutes>) -> String {` 对参数提了要求：能变成 `Minutes` 的类型都收。它下面 (3) 那一行把它真正变成 `Minutes`。再下面那行，`minutes.0` 是包在里面的数字，`format!` 把它填进文字里。
+   - (3) 那一行里，`minutes` 这个名字用了两次。等号右边的 `minutes` 是交进来的东西，比如数字 `90`。等号左边的 `minutes` 是包好的 `Minutes`。一个名字用两次，第 3 章叫遮蔽：从这一行起，`minutes` 指的是新造的那个。
+4. 提示，三处：
+   - (1) 写 `impl From<u32> for Minutes {`。注意 `for` 后面是要变成的那种类型。
+   - (2) 想想那一节里 `from` 的大括号里面那一行是怎么写的。大括号就是 `{` 和 `}`，里面写的是 `from` 的做法。那一行把交进来的 `n` 包了起来。这里照着写。这一处自己写，写完再对照参考答案。
+   - (3) 写 `minutes.into()`。等号左边已经写了 `: Minutes`，所以 `into()` 知道要变成什么。
+5. 运行 `cargo run`。应该打印两行：`90 minutes`、`45 minutes`。两次调用，一次传的是数字，一次传的是 `Minutes`。
+6. 想一想：把 `main` 里 `describe(90)` 的 `90` 改成 `"90"`，会怎样？先猜，再试。编译器报 `E0277`，和常见错误里的错误一编号相同，第一行不一样。这一次第一行是 `the trait bound … is not satisfied`，第 10 章的错误二见过这句。它说的是：`Minutes` 没有 `From<&str>`，文字变不成 `Minutes`。看完改回去。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+// Rust —— 一个参数，两种类型都能收
+struct Minutes(u32);                                     // 时长，单位是分钟
+impl From<u32> for Minutes {                             // (1) 声明：从一个 u32 做出一个 Minutes
+    fn from(n: u32) -> Self {
+        Minutes(n)                                       // (2) 把 n 包起来
+    }
+}
+```
+
+```rust,ignore
+fn describe(minutes: impl Into<Minutes>) -> String {     // 能变成 Minutes 的类型都收
+    let minutes: Minutes = minutes.into();               // (3) 真正变成 Minutes
+    format!("{} minutes", minutes.0)
+}
+fn main() {
+    println!("{}", describe(90));                        // 90 minutes
+    println!("{}", describe(Minutes(45)));               // 45 minutes
+}
+```
+
+**关键要点**：写了 `From<u32> for Minutes`，`u32` 就自动能变成 `Minutes`。参数写 `impl Into<Minutes>`，函数就两种都收。函数第一行先 `.into()`，后面只和 `Minutes` 打交道。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：让 `?` 自己换一种错误</strong>（点击展开）</summary>
+
+**挑战**：函数 `parse_age` 把一段文字变成年龄，年龄是一个 `u32`。它自己的错误类型是 `AgeError`。请给 `AgeError` 写一份 `From`，让函数里的 `?` 自己把 `parse` 的错误换成 `AgeError`。整段代码里不写 `map_err`。
+
+1. 看一眼提示符。如果它的最后是 `describe`，先输入 `cd ..`，回到上一级文件夹。然后用 `cargo new age` 创建项目，再 `cd age` 进入它。用编辑器打开 `age` 项目里的 `src/main.rs`。输入法保持在英文。
+2. 把 `src/main.rs` 整个换成下面两段，中间空一行。注释可以不打。有三处 `/*  */`，填法和上一题一样。下面说哪一行，也用那一行开头的字来指。
+
+```rust,ignore
+// Rust —— 让 ? 自己把 ParseIntError 换成 AgeError
+use std::num::ParseIntError;                             // parse 失败时交回的错误类型
+struct AgeError(String);                                 // parse_age 自己的错误类型
+/*  */                                                   // (1) 声明：ParseIntError 能做成 AgeError
+    fn from(error: ParseIntError) -> Self {
+        /*  */                                           // (2) 把原因写成一段文字，装进 AgeError
+    }
+}
+```
+
+```rust,ignore
+fn parse_age(text: &str) -> /*  */ {                     // (3) 要么一个 u32，要么一个 AgeError
+    let age = text.parse::<u32>()?;                      // 出错时，? 会先调用上面的 from
+    Ok(age)
+}
+fn main() {
+    println!("{}", parse_age("http").unwrap_err().0);    // not an age: invalid digit found in string
+}
+```
+
+3. 先看懂给出的部分：
+   - `struct AgeError(String);` 那一行定义错误类型。它是一个结构体，里面包着一段文字。
+   - 第二段里 `let age = text.parse::<u32>()?;` 这一句的末尾是 `?`。出错时，它会去找 `From<ParseIntError> for AgeError`。找到了，就先换一下，再往回交。
+   - 前面那一小节写成一行 `Ok(text.parse::<u32>()?)`。这里分成两行：先把拿到的数字存进 `age`，最后再用 `Ok(age)` 交回去。两种写法做的事一样。分两行是第 9 章 `double` 的写法。`Ok(age)` 那一行没有分号，是把值交给函数外面，第 4 章讲过。
+   - `main` 里传入的是 `"http"`，它变不成数字。`unwrap_err()` 是“打开盒子，要里面的 `Err`”。`.0` 取出 `AgeError` 里包着的那段文字。
+4. 提示，三处：
+   - (1) 照着前面“`?` 为什么会自动用它”那一小节里 `impl From<ParseIntError> for MinutesError {` 这一行写。`for` 后面换成这道题的错误类型。这一处自己写，写完再对照参考答案。
+   - (2) 写 `AgeError(format!("not an age: {error}"))`。`not an age` 是“不是年龄”。
+   - (3) 写 `Result<u32, AgeError>`。
+5. 运行 `cargo run`。应该打印 `not an age: invalid digit found in string`（不是年龄：文字里有变不成数字的字符）。
+6. 想一想：填好以后，把 (1) 那一行开始、到它下面单独一个 `}` 那一行结束的整块删掉。那一块填好后是五行：第一行以 `impl From<` 开头，最后一行是单独一个 `}`。删掉以后再运行一次。会看到 `E0277`，就是常见错误里的错误一。还会多一条警告，说 `use` 那一行没用上。这是对的：删掉了那一块，`ParseIntError` 这个名字就没人用了。看完把它加回去。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust,ignore
+// Rust —— 让 ? 自己把 ParseIntError 换成 AgeError
+use std::num::ParseIntError;                             // parse 失败时交回的错误类型
+struct AgeError(String);                                 // parse_age 自己的错误类型
+impl From<ParseIntError> for AgeError {                  // (1) 声明：ParseIntError 能做成 AgeError
+    fn from(error: ParseIntError) -> Self {
+        AgeError(format!("not an age: {error}"))         // (2) 把原因写成一段文字，装进 AgeError
+    }
+}
+```
+
+```rust,ignore
+fn parse_age(text: &str) -> Result<u32, AgeError> {      // (3) 要么一个 u32，要么一个 AgeError
+    let age = text.parse::<u32>()?;                      // 出错时，? 会先调用上面的 from
+    Ok(age)
+}
+fn main() {
+    println!("{}", parse_age("http").unwrap_err().0);    // not an age: invalid digit found in string
+}
+```
+
+**关键要点**：写了 `impl From<ParseIntError> for AgeError`，`?` 在出错时就会自动调用它。同一种换法要在好几个函数里用，写一次 `From`，比每处写 `map_err` 省事。
 
 </details>
 </details>
