@@ -267,6 +267,399 @@ fn main() -> Result<(), Box<dyn Error>> {       // main 返回 Result，所以�
 
 返回 `Err` 的 `main` 会打印 `Error: …`，然后以退出码 1 结束。它的短处是：调用的人不容易分清自己拿到的到底是哪一种错误。写脚本没问题，写库就不行了。
 
+## 进阶：错误也是一个值，`?` 只是替你“原样往回交”
+
+这一章开头讲了三样东西：`Result`、`panic!`、`?`。每一样都带着一长段解释。这一节用最简单的话，把它们串起来。一共三件事：错误也是一个值；`?` 在做什么；什么时候返回 `Err`，什么时候才 panic。
+
+> **📖 名词解释**（这一节的词）
+> - **值**：一段代码最后算出来的那个东西，比如 `7` 或者 `"Ada"`。值能存进变量，能打印，能交给别的函数。第 4 章讲过。
+> - **`Result<T, E>`**：一个“多选一”的盒子。要么是 `Ok(值)`，表示成功，里面装着结果。要么是 `Err(错误)`，表示失败，里面装着错误。尖括号里的 `T` 是“成功时值的类型”，`E` 是“错误是什么类型”。比如 `Result<u16, String>`：成功时是一个 `u16`，失败时是一段 `String`。本章开头讲过。
+> - **错误类型**：`Err` 里面装的那一种东西的类型。本章的例子大多用 `String`，也就是一句说明。`parse` 失败时交回的错误，类型叫 `ParseIntError`。
+> - **调用**：运行一个函数。`parse_port("http")` 就是在调用 `parse_port`。调用的人，就是写着这一行代码的那个函数。
+> - **`{:?}`**：打印的一种写法，打出的是给程序员看的模样。文字外面有引号，前面还带着 `Ok` 或者 `Err` 这些字。
+
+### 错误也是一个值
+
+先看本章开头打过的比方。
+
+> **💡 生活比喻**
+> 一家小餐馆里，服务员把订单递给后厨。订单是交进去的那张纸，上面写着要哪道菜。后厨交回来的是另一样东西，不是订单。菜做成了，递回来的是那道菜，上面贴着“做好了”。菜做不了，后厨不喊。他们把原因写在一张单子上，写着“没做成，原因是……”，把这张单子递回去。
+>
+> 对应到程序里：后厨是可能失败的函数，比如 `parse_port`。订单是交进去的参数。递回来的东西是 `Result`，它只有两种。做好的那道菜是 `Ok(值)`。写着原因的单子是 `Err(错误)`。
+
+“错误也是一个值”，要分两步看。
+
+第一步，什么是值。第 4 章说过，一段代码最后算出来的那个东西，叫值。`7` 是一个值。`"Ada"` 是一个值。值能存进变量，能打印，能交给别的函数。
+
+第二步，错误为什么也是值。先看 JavaScript 的做法：
+
+```js
+// JavaScript —— throw 以后，后面的代码不再运行
+function parsePort(text) {
+  const port = Number(text);
+  if (!Number.isInteger(port)) throw new Error(`not a port: ${text}`);
+  return port;
+}
+console.log(parsePort("8080"));   // 8080
+console.log(parsePort("http"));   // 这里 throw：程序从这一行断开
+console.log("the end");           // 不会打印
+```
+
+上面这段 JavaScript 代码做的事，逐行看。行号把第一行注释算进去。
+
+- 第 2 行到第 6 行是 `parsePort`，本章开头那一个的简化版。`port` 是“端口”。
+- 第 3 行用 `Number(text)` 把 `text`（文字）变成数字。变不成，得到的是 `NaN`，本章开头讲过。
+- 第 4 行问一句“它不是整数吗？”。开头的 `!` 读作“非”。答案是“不是整数”，就执行 `throw`，把一个错误抛出去。
+- 第 7 行传入 `"8080"`，成功，打印 `8080`。
+- 第 8 行传入 `"http"`，变不成数字，`throw` 执行了。程序从这一行直接跳出去。
+- 第 9 行想打印 `the end`（结束）。可它根本没轮到。
+
+JavaScript 里，错误是“抛”出去的。`throw` 一执行，程序就从那一行跳走，跳到最近的 `catch` 那里。没人接住，程序就报错停下。所以第 9 行永远不会运行。
+
+Rust 不抛。函数出了错，照样交回来一个东西。这个东西就是 `Err(…)`：
+
+```rust
+// Rust —— Err 和 Ok 一样，都是普普通通的值
+fn parse_port(text: &str) -> Result<u16, String> {
+    text.parse::<u16>().map_err(|error| format!("not a port: {error}"))
+}
+
+fn main() {
+    let failed = parse_port("http");        // 一个装着错误的值
+    println!("{:?}", failed);               // Err("not a port: invalid digit found in string")
+    println!("the end");                    // the end —— 程序没有断
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号的数法一样，第一行注释算第 1 行。
+
+- 第 2 行到第 4 行定义 `parse_port`（解析端口）。它做的事和本章开头那一个相同，只是写法更短。
+- 第 3 行就是函数交出来的值。它后面没有分号，第 4 章“代码能算出一个值”讲过这种写法。
+- 第 3 行分两层。`text.parse::<u16>()` 试着把文字变成数字，交回来一个 `Result`。`.map_err(…)` 只在失败时起作用：把失败换成一句说明。这种写法前面“错误类型对不上时”那一节讲过。`.map_err` 的括号里是一段小函数。`parse` 交回的那个错误交给这段小函数时，在这里起名叫 `error`（错误）。
+- 第 7 行调用 `parse_port("http")`。`"http"` 变不成数字，函数交回一个 `Err`。这个 `Err` 被存进了变量 `failed`（失败了）。
+- 第 8 行用 `{:?}` 打印它。打出 `Err("not a port: invalid digit found in string")`。意思是“不是一个端口：文字里有变不成数字的字符”。
+- 第 9 行照样打印 `the end`。程序没有断。
+
+对照一下。JavaScript 那段，第 9 行永远不会运行。Rust 这段，第 9 行照样运行。因为 `parse_port` 没有跳走，它只是交回来一个值。错误就装在这个值里。在 Rust 里，你可以像拿着一个数字那样拿着一个错误。`failed` 是一个变量，里面装着一个错误，想什么时候看就什么时候看。JavaScript 不一样：只有 `catch` 的括号里才摸得到错误，出了 `catch` 它就没了。
+
+### `?` 在做什么：出了错，就原样往回交
+
+换一个比方。本章讲 `?` 的那一节打过它。
+
+> **💡 生活比喻**
+> 公司里一份申请要经过好几个科室盖章。每个科室收到材料，先看一眼上一家的回执。回执上写着“通过”，就接着办自己的部分。写着“不通过”，就不必再办了，把这张回执原样往上一级退回去。
+>
+> 对应到程序里：科室是一个个函数。回执是 `Result`。“看一眼，不通过就原样退回”，就是 `?`。
+
+`?` 写在一个调用的后面，比如 `double(text)?`。它只做一件事：看一眼这个调用交回来的 `Result`。结果只有两种。
+
+- 是 `Ok`：把里面的值拿出来，交给等号左边的变量。这一行没有等号，就交给后面的代码去用。函数接着往下走。
+- 是 `Err`：这一层不干了。函数在这一行返回，把这个 `Err` 原样交给上一层。后面的代码一行也不跑。
+
+看一段代码。`double` 是“翻倍”。
+
+```rust
+// Rust —— ? 碰到 Err：这一层不干了，后面的代码一行也不跑
+fn double(text: &str) -> Result<u16, String> {
+    let n = text.parse::<u16>().map_err(|error| format!("not a number: {error}"))?;
+    println!("double goes on");        // 传入 "http" 时，这一行不会运行
+    Ok(n * 2)
+}
+
+fn main() {
+    println!("{:?}", double("20"));    // 先打印 double goes on，再打印 Ok(40)
+    println!("{:?}", double("http"));  // 只打印 Err("not a number: invalid digit found in string")
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号一样把第一行注释算进去。
+
+- 第 2 行到第 6 行是 `double`。它要把一段文字变成数字，再乘 2。
+- 第 3 行分两层。外面一层，`let n = …;` 把 `?` 算出来的值存进变量 `n`（数字）。里面一层，试着把文字变成数字，失败了就换成一句说明 `not a number: …`（不是数字）。
+- 第 3 行末尾的 `?` 看一眼结果。是 `Ok`，`n` 就是那个数字，函数接着走。是 `Err`，`double` 就在这一行返回。
+- 第 4 行是 `double` 自己的活：打印 `double goes on`（接着干）。
+- 第 5 行的 `Ok(n * 2)` 是函数交出来的值。这一行不写分号，因为它的值要交给函数外面。第 4 章讲过。
+- 第 9 行传入 `"20"`。第 3 行成功，第 4 行打印 `double goes on`，第 5 行交出 `Ok(40)`。
+- 第 10 行传入 `"http"`。第 3 行的 `?` 看到 `Err`，`double` 在第 3 行就返回了。第 4 行没有打印，第 5 行也没有运行。
+
+想亲眼看，把上面这段换进 `hello` 项目的 `src/main.rs`，运行一次 `cargo run`。命令在 `hello` 文件夹里打。屏幕上一共三行：`double goes on`、`Ok(40)`、`Err("not a number: invalid digit found in string")`。第一次调用打印了 `double goes on`。第二次没有。这就是“这一层不干了”。
+
+为什么叫“原样”？要看是哪一个错误。`parse` 交回来的错误，第 3 行的 `.map_err(…)` 已经把它改成了一句说明。从那以后，`double` 没有再动它，也没有把它丢掉。第 3 行造出的那个 `Err`，被一个字没改地交给了 `main`。前面 `parse_ports` 那段代码也是这样。`parse_ports` 里没有 `.map_err`。它只有两行带着 `?`。出了错，就带着 `Err` 返回，后面的代码不跑。`main` 拿到的，还是 `parse_port` 交回来的那个错误。
+
+用 `?` 有一个前提：它所在的函数，自己也得返回 `Result`。不然的话，`Err` 没有地方交。前面几章的 `main` 都是 `fn main() {`，没有说要交回什么。在里面写 `?`，编译器会拦住你。这一章后面的“进阶：这一章常见的三个错误”里，错误二就是它。
+
+### `Err` 还是 panic：问一句话
+
+换一个比方。本章讲 `panic!` 的那一节打过它。
+
+> **💡 生活比喻**
+> 快递站收到一个地址写错的包裹。这不算事故。贴一张“地址有误”的退回单，照规矩退回去就行。可要是站里的价目表本身印错了，收银员按它算不出正确的运费，这就不是某一个包裹的问题，而是店里的规矩坏了。只能停下收银，把经理叫来。
+>
+> 对应到程序里：地址写错的包裹，是用户给出的输入。退回单是 `Err`。印错的价目表，是程序里的 bug，也就是程序员自己写错的地方。停下收银、叫经理，是 panic。
+
+什么时候返回 `Err`，什么时候才 panic？写代码时问一句话：**这个错，调用的人处理得了吗？**
+
+- **处理得了：返回 `Err`。** 调用的人可以换个值，可以请用户重填，也可以等一会儿再试。用户把年龄填成 `"abc"`、要读的文件不存在、网络连不上，都是这种。这是预料之中的失败，天天会发生。
+- **处理不了，因为程序自己写错了：才 panic。** 这种错，调用的人收到了也没办法，只能回去改代码。列表只有 2 项，却去取第 6 项，就是这种。它是 bug，Rust 自己就 panic 了，不用你动手。有时你会自己写一行 `panic!(…)`，本章前面见过。它也只用在这种地方：程序写对了，就永远不会走到这一行。走到了，说明代码写错了，调用的人同样没办法处理。
+
+最后提醒 `unwrap()`。它碰到 `Err` 就 panic。所以本章前面说，来自用户、文件或者网络的东西，都不可以用它。那些错，调用的人本来处理得了，该返回 `Err`。该返回 `Err` 的时候用了 `unwrap()`，程序就崩了。屏幕上那段话怎么读，这一章后面的“进阶：这一章常见的三个错误”里，错误三带你读一遍。
+
+***
+
+## 进阶：失败了再试一次
+
+知道了错误是一个值，能拿它做什么？做一件 JavaScript 里写着别扭的事：失败了再试一次。
+
+先说情景。你在设置里填端口号。填错了，程序就告诉你为什么，等你再填一次。你填了三次。先是 `http`，不对。又是 `8o8o`，还是不对。第三次是 `8080`，对了。每填一次，程序就试一次：能变成数字就用它，不能就说一句为什么。下面的程序把这三份输入放进一个列表，用循环一次一次地试，就像你填了三次。先看 JavaScript 的做法：
+
+```js
+// JavaScript —— 失败了再试一次：每一次尝试都得包一层 try/catch
+for (const text of ["http", "8o8o", "8080"]) {
+  try {
+    const port = Number(text);
+    if (!Number.isInteger(port)) throw new Error("invalid digit");
+    console.log(`using ${port}`);                    // using 8080
+    break;
+  } catch (error) {
+    console.log(`${text} is not a number: ${error.message}`);
+  }
+}
+```
+
+上面这段 JavaScript 代码做的事，逐行看。行号把第一行注释算进去。
+
+- 第 2 行把三份输入按顺序拿出来，每次一份，交给 `text`。
+- 第 3 行到第 10 行是 `try`/`catch`。每一次尝试都得包在 `try` 里。因为 `throw` 一执行，程序就从这一行跳出去，外面得有人接住。
+- 第 4 行用 `Number(text)` 把文字变成数字。变不成，得到的是 `NaN`，本章开头讲过。
+- 第 5 行问一句“它不是整数吗？”。是，就 `throw` 一个错误，消息是 `invalid digit`（无效数字）。
+- 第 6 行打印 `using`（使用）加上数字。前两次走不到这一行。
+- 第 7 行 `break` 结束循环。成功了，不用再试。
+- 第 8 行到第 10 行是 `catch`。它接住错误，打印一行说明，然后循环接着走。
+
+所以它打印三行：`http is not a number: invalid digit`、`8o8o is not a number: invalid digit`、`using 8080`。前两行的意思是“不是数字：无效数字”。Rust 这边，不用 `try`，也不用另外写函数：
+
+```rust
+// Rust —— 失败了再试一次：错误是一个值，所以重试就是一个普通的循环
+fn main() {
+    for text in ["http", "8o8o", "8080"] {      // 用户改了三次的输入，按顺序试
+        match text.parse::<u16>() {
+            Ok(port) => {
+                println!("using {port}");       // using 8080
+                return;                         // 成功了：整个 main 到此结束
+            }
+            Err(error) => println!("{text} is not a number: {error}"),
+        }
+    }
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号的数法一样，第一行注释算第 1 行。
+
+- 第 3 行和 JavaScript 一样，把三份输入按顺序拿出来。
+- 第 4 行试着把文字变成数字，交回来一个 `Result`。这一行同时是 `match` 的开头。第 4 行到第 10 行整个是一个 `match`，分两种情况。
+- 第 5 行到第 8 行是成功那一支。第 5 行把数字交给变量 `port`。第 6 行打印 `using` 加上数字。第 7 行 `return`，让整个 `main` 立刻结束，后面的输入不再试。
+- 第 9 行是失败那一支。错误是一个值，交给变量 `error`。这一行只打印一句说明，然后循环接着走，试下一份。
+
+想亲眼看，把上面这段换进 `hello` 项目的 `src/main.rs`，运行一次 `cargo run`。命令在 `hello` 文件夹里打。屏幕上是三行：`http is not a number: invalid digit found in string`、`8o8o is not a number: invalid digit found in string`、`using 8080`。其中 `invalid digit found in string` 的意思是“文字里有变不成数字的字符”。
+
+对照一下。JavaScript 里，失败是“跳出去”的。所以每一次尝试都要用 `try`/`catch` 围起来，不围住就没人接。Rust 里，失败是一个值。所以重试就是一个普通的循环：用 `match` 看一眼，是 `Err` 就打印一行，接着试下一份。
+
+三份都填错呢？循环走完，三行说明都打印了，可没有一行 `using`。程序到此结束，没有一个明确的结果。想让结果明确，就把这段循环写进一个函数，让它返回 `Result`。碰到了，交回 `Ok(数字)`。都错了，交回 `Err`，里面是一句说明。练习里有一道题，就是这样写的。
+
+***
+
+## 进阶：这一章常见的三个错误
+
+这一章的报错和崩溃，多半出在三个地方。下面三个，几乎人人都会遇到一次。前两个，编译器在编译时就拦住你。第三个编译器不管，要等到运行的时候才露馅。看报错的方法第 2 章说过，只看三处。`error:` 开头的那一行是结论。`-->` 开头的那一行是地点，说出错在第几行。代码下面的箭头，指出在这一行的哪个位置。
+
+下面三段都是写错的代码，看它错在哪就行。想亲手试一遍，每个错误照这四步做：
+
+1. 把写错的那段换进 `hello` 项目的 `src/main.rs`，运行一次 `cargo run`。命令在 `hello` 文件夹里打。
+2. 对照书上的说明，在屏幕上找到报错的关键几行。读一读为什么错、怎样改。
+3. 把改对的那段换进去，再运行一次 `cargo run`，看结果和书上写的一样不一样。
+4. 试完，换回 `hello` 原来那段：`main` 里只有一行 `println!("Hello, world!");`。然后换下一段写错的代码。
+
+第一行中文注释可以不打。不打的话，报错里的行号各减 1。Windows 上，报错里的路径写成 `src\main.rs`，斜线是反的。下面统一写 `src/main.rs`。
+
+### 错误一：`match` 的两个分支，交出来的不是同一种东西
+
+```rust,ignore
+// Rust —— ❌ 一个分支交出 Ok(port)，另一个交出 message 本身
+fn parse_port(text: &str) -> Result<u16, String> {
+    match text.parse::<u16>() {
+        Ok(port) => Ok(port),
+        Err(message) => message,        // 少套了一层 Err
+    }
+}
+
+fn main() {
+    println!("{:?}", parse_port("http"));
+}
+```
+
+编译器报的错不长。下面只留最重要的几行，中间和结尾省略的几行先不用看：
+
+```text
+error[E0308]: `match` arms have incompatible types
+ --> src/main.rs:5:25
+3 | /     match text.parse::<u16>() {
+4 | |         Ok(port) => Ok(port),
+  | |                     -------- this is found to be of type `Result<u16, String>`
+5 | |         Err(message) => message,        // 少套了一层 Err
+  | |                         ^^^^^^^ expected `Result<u16, String>`, found `ParseIntError`
+```
+
+按三处来看：
+
+- **结论**（第一行）：`match` arms have incompatible types。这句话的意思是“`match` 的几个分支，类型对不上”。`arms` 就是“分支”。`E0308` 是“类型对不上”这一大类错误的编号，前面几章见过。
+- **地点**（第二行）：`src/main.rs:5:25`，第 5 行、第 25 个字符。第 5 行就是 `Err(message) => message,` 那一行。`message` 是“消息”。
+- **箭头**（中间那两排记号）：第 4 行下面的 `--------` 说：第一个分支交出来的，是一个 `Result<u16, String>`。第 5 行下面的 `^^^^^^^` 说：第二个分支交出来的，编译器以为也是 `Result<u16, String>`，可实际找到的是 `ParseIntError`。
+
+第 3 行行号后面有一个 `/`，下面几行行号后面各有一个 `|`。它们是编译器画的一条竖线。它在说：第 3 行到第 6 行是同一个 `match`，整个儿出的问题。看不懂可以不管它。
+
+为什么错：第 4 章说过，整个 `match` 自己会算出一个值。被选中的那个分支交出来的东西，就是整个 `match` 的值。这个值再交给函数外面。函数说好了交回 `Result<u16, String>`。所以每个分支都得交出一个 `Result`。第一个分支照做了，交的是 `Ok(port)`。第二个分支交的是 `message`。它是 `parse` 失败时交回的错误本身，外面没有套 `Err`。
+
+怎样改：给第二个分支套上 `Err`：
+
+```rust
+// Rust —— ✅ 两个分支都交出一个 Result
+fn parse_port(text: &str) -> Result<u16, String> {
+    match text.parse::<u16>() {
+        Ok(port) => Ok(port),
+        Err(error) => Err(format!("not a port: {error}")),
+    }
+}
+
+fn main() {
+    println!("{:?}", parse_port("8080"));   // Ok(8080)
+    println!("{:?}", parse_port("http"));   // Err("not a port: invalid digit found in string")
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号一样把第一行注释算进去。
+
+- 第 4 行没变：成功时交出 `Ok(port)`。
+- 第 5 行改成 `Err(error) => Err(format!("not a port: {error}"))`。`error` 是“错误”。`format!` 把它拼成一句说明。外面套上 `Err`，和第一个分支一样是一个 `Result`。这和本章开头那段代码写法相同。
+- 第 10 行和第 11 行调用它。成功打印 `Ok(8080)`，失败打印 `Err("not a port: invalid digit found in string")`。
+
+记住一句话，它有条件。`match` 整个儿是函数最后交出去的那个值时，每个分支才都要交出一个 `Result`。这时 `Ok` 那一支交 `Ok(…)`，`Err` 那一支交 `Err(…)`。别的情况不是这样。前面 `parse_ports` 里，`match` 的值交给了变量 `a`，成功那一支交的就是数字 `port`。本章开头 `main` 里那个 `match`，两支都只是打印一句话。
+
+### 错误二：在 `main` 里用了 `?`，可 `main` 没写成返回 `Result`
+
+```rust,ignore
+// Rust —— ❌ main 什么都不返回，? 没有地方可以交回错误
+fn parse_port(text: &str) -> Result<u16, String> {
+    text.parse().map_err(|error| format!("not a port: {error}"))
+}
+
+fn main() {
+    let port = parse_port("8080")?;
+    println!("listening on {port}");
+}
+```
+
+这次的报错长一些。下面同样只留最重要的几行，中间和结尾省略的几行先不用看：
+
+```text
+error[E0277]: the `?` operator can only be used in a function that returns `Result` or `Option` (or another type that implements `FromResidual`)
+ --> src/main.rs:7:34
+  |
+6 | fn main() {
+  | --------- this function should return `Result` or `Option` to accept `?`
+7 |     let port = parse_port("8080")?;
+  |                                  ^ cannot use the `?` operator in a function that returns `()`
+```
+
+按三处来看：
+
+- **结论**（第一行）：意思是“`?` 运算符只能用在返回 `Result` 或者 `Option` 的函数里”。`operator` 是“运算符”。括号里那一长串先不用管。`E0277` 这一章前面见过，就是这条报错的编号。
+- **地点**（第二行）：`src/main.rs:7:34`，第 7 行、第 34 个字符。正是那个 `?`。
+- **箭头**（`-->` 下面五行里的记号）：第 6 行 `fn main() {` 下面的 `---------` 说的是一件事。要用 `?`，这个函数得返回 `Result` 或者 `Option`。第 7 行的 `^` 指着 `?`。它后面那句的意思是“不能在一个返回 `()` 的函数里用 `?` 运算符”。`()` 就是“没有值”，第 4 章讲过。
+
+为什么错：`?` 的本事，是出错时替你 `return Err(…)`。可 `fn main() {` 没说要交回什么，这个 `Err` 没地方放。前面几章见到的 `main` 都是这样写的。所以第一次在自己写的程序里试 `?`，多半会先撞上这条报错。
+
+怎样改：让 `main` 返回一个 `Result`，末尾补上 `Ok(())`。错误类型可以自己选，这里选这一章一直用的 `String`：
+
+```rust
+// Rust —— ✅ 让 main 返回 Result，? 就有地方交回错误了
+fn parse_port(text: &str) -> Result<u16, String> {
+    text.parse().map_err(|error| format!("not a port: {error}"))
+}
+
+fn main() -> Result<(), String> {
+    let port = parse_port("8080")?;
+    println!("listening on {port}");      // listening on 8080
+    let port = parse_port("http")?;       // 这里失败：main 带着这个 Err 返回
+    println!("listening on {port}");
+    Ok(())
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号一样把第一行注释算进去。
+
+- 第 6 行是 `fn main() -> Result<(), String> {`。`main` 说好了：交回一个 `Result`。成功交回 `Ok`，失败交回 `Err`，错误类型是 `String`。括号里的 `()` 是“没有值”，第 4 章讲过。`main` 成功时不需要交什么值，所以写它。
+- 第 7 行和第 8 行照旧。第一次调用成功，打印 `listening on 8080`（正在监听 8080 端口）。
+- 第 9 行第二次调用失败。`?` 让 `main` 带着这个 `Err` 返回。第 10 行不会运行。
+- 第 11 行是 `Ok(())`，分两层看。外面一层是 `Ok(`，意思是“成功了”。里面一层是 `()`，意思是“没有值”。合起来就是“成功了，但没有值要交”。这一行后面没有分号。它是 `main` 要交出去的值，所以不加分号。第 4 章讲过。前面几章的 `main` 不交什么东西，所以不用写这一行。
+
+改完的结果：把这段换进去，运行 `cargo run`，先打印 `listening on 8080`。接着打印 `Error: "not a port: invalid digit found in string"`，程序以退出码 1 结束。`Error:` 后面带着引号，是 `{:?}` 那种给程序员看的写法。退出码在哪看？程序停下以后，cargo 会多打印一行红字，以 `error: process didn't exit successfully` 开头，结尾是 `(exit code: 1)`。退出码就在这一行里看。要是想让程序出了错也接着往下跑，就别用 `?`。像下面错误三的改法那样，用 `match` 自己处理。
+
+### 错误三：对用户给出的东西用 `unwrap()`，程序崩了
+
+```rust,ignore
+// Rust —— ❌ 用户输入什么都可能，这里却硬把结果取出来
+fn read_year(text: &str) -> u16 {
+    text.parse().unwrap()
+}
+
+fn main() {
+    println!("born in {}", read_year("2010"));
+    println!("born in {}", read_year("twenty ten"));
+}
+```
+
+这段代码能编译。`read_year` 是“读出年份”，`year` 就是“年份”。运行它，先打印 `born in 2010`（出生于 2010 年）。轮到第二次调用，程序崩溃。屏幕上接着出现的是：
+
+```text
+thread 'main' (32240) panicked at src/main.rs:3:18:
+called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+
+这三行怎么读，一行一行看：
+
+- **第一行说地点。** `thread` 是“线程”，第 2 章讲过。`'main'` 是你的程序一开始就在跑的那一个。`panicked` 是“崩了”。后面是地点：`src/main.rs` 第 3 行、第 18 个字符。数一下，第 3 行的第 18 个字符正是 `unwrap` 的 `u`。`'main'` 后面括号里的数字，每次运行都不一样，不用管它。
+- **第二行说原因，它是重点。** 它是 ``called `Result::unwrap()` on an `Err` value``。意思是“对一个 `Err` 用了 `unwrap()`”。冒号后面是那个错误的模样。`ParseIntError` 是 `parse` 失败时交回的错误类型。花括号里的 `kind` 是“种类”。`kind: InvalidDigit` 是这个错误自带的一项说明，记着它是哪一种错。`InvalidDigit` 就是“无效数字”：文字里有变不成数字的字符。
+- **第三行是一条提示。** `note` 就是“提示”。它的意思是：设一个叫 `RUST_BACKTRACE` 的环境变量，程序就会把出错的经过一行一行打印出来。现在不用管它。
+
+然后程序以退出码 101 结束。退出码在哪看？程序停下以后，cargo 会多打印一行红字，以 `error: process didn't exit successfully` 开头，结尾是 `(exit code: 101)`。前面错误二改完的程序，出了错以退出码 1 结束。那一行结尾就是 `(exit code: 1)`。崩溃是 101，两回事。
+
+为什么错：`"twenty ten"` 变不成数字，`parse` 交回的是 `Err`。`unwrap()` 碰到 `Err` 就让程序崩溃。编译器不拦，因为 `unwrap()` 这个调用本身没写错。错的是拿它去处理用户给出的东西。前面“进阶：错误也是一个值”那一节说过：用户给出的东西出错，调用的人处理得了，该返回 `Err`。程序一崩，后面的事全停了。
+
+怎样改：让函数把失败交回去，由调用的人决定怎么办：
+
+```rust
+// Rust —— ✅ 失败也是一个结果：交回去，让调用的人决定
+fn read_year(text: &str) -> Result<u16, std::num::ParseIntError> {
+    Ok(text.parse()?)       // 变不成数字：? 把 Err 原样交回去
+}
+
+fn main() {
+    match read_year("twenty ten") {
+        Ok(year) => println!("born in {year}"),
+        Err(error) => println!("that is not a year: {error}"),   // that is not a year: invalid digit found in string
+    }
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号一样把第一行注释算进去。
+
+- 第 2 行，`read_year` 的返回类型改成了 `Result<u16, std::num::ParseIntError>`。`std::num` 读作“std 里面的 num”。`num` 是 number（数字）的缩写。`ParseIntError` 就放在那里。错误类型为什么不用 `String`？因为这一行是把 `parse` 的错误原样交回去，没有改它。
+- 第 3 行是函数交出来的值，后面没有分号。这一行分两层。里面一层，`text.parse()?` 试着把文字变成数字。成功了，`?` 交出那个数字。失败了，`read_year` 在这一行返回，把 `Err` 原样交回去。外面一层，`Ok(…)` 把成功的数字装起来。
+- 第 6 行到第 11 行，`main` 用 `match` 分两种情况。这次是 `main` 自己决定怎么办：成功打印 `born in …`，失败打印一句说明，程序不崩。
+
+改完的结果：把这段换进去，运行 `cargo run`。它只打印一行 `that is not a year: invalid digit found in string`（这不是一个年份：文字里有变不成数字的字符）。把 `"twenty ten"` 换成 `"2010"` 再运行，打印 `born in 2010`。以后看到 `panicked at`，先找地点。再往下看原因那一行。对 `Err` 调用 `unwrap()` 引起的崩溃，原因是一句固定的话。就是 ``called `Result::unwrap()` on an `Err` value``。别的崩溃，原因各不相同。比如前面 `names[5]` 那次，说的是下标越界。
+
 ***
 
 ## 用一个表达式处理 `Result`
@@ -475,6 +868,137 @@ fn main() {
 ```
 
 **关键要点**：有了 `#[from]`，`?` 就能把库交回来的错误变成你自己的一个变体。这样一来，函数只用操心属于它自己的那些失败，而调用的人可以 `match` 各个变体。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：把“没有”变成带说明的错误</strong>（点击展开）</summary>
+
+**挑战**：一张成绩表里存着几个同学的成绩。写一个查找函数：找得到，就交回成绩。找不到，就交回一句说明“谁没有成绩”，而不是一个光秃秃的 `None`。再在 `main` 里，对一个在表里的人和一个不在表里的人各调用一次。
+
+1. 先看一眼终端的提示符。提示符是终端最后那一行以 `PS` 开头的内容，第 2 章讲过。它的最后要是某个项目的名字，比如 `hello`，先输入 `cd ..`，回到上一级文件夹。
+2. 用 `cargo new score` 创建项目，再 `cd score` 进入它。进入以后，提示符的最后是 `score` 就对了。不是的话，用文件资源管理器打开 `score` 文件夹，在地址栏输入 `powershell`，按回车。终端就开在这个文件夹里。
+3. 抄代码之前，把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。
+4. 把 `src/main.rs` 换成下面两段，中间空一行。中文注释可以不打。
+5. 第二段不用改。它是本章开头的老写法：用 `match` 分成功和失败两种情况。把第一段的 (1) (2) 两处 `/*  */` 换成真正的代码。`/*  */` 平时是注释的写法，这里当成留给你的空位：整个删掉，把代码写在那里。
+
+```rust,ignore
+use std::collections::HashMap;
+
+fn score_of(scores: &HashMap<&str, u32>, name: &str) -> Result<u32, String> {
+    let score = scores.get(name).copied()   // Option<u32>：找到是 Some(成绩)，找不到是 None
+        .ok_or(/*  */)?;                     // (1) 没找到：造一句说明，形如 "there is no score for Alan"
+    /*  */                                   // (2) 成功：把成绩装进 Ok 交回去
+}
+```
+
+```rust,ignore
+fn main() {
+    let scores = HashMap::from([("Ada", 95), ("Grace", 88)]);
+    for name in ["Ada", "Alan"] {
+        match score_of(&scores, name) {
+            Ok(score) => println!("{name} scored {score}"),      // Ada scored 95
+            Err(message) => println!("{message}"),               // there is no score for Alan
+        }
+    }
+}
+```
+
+6. 先认识几个名字。`scores` 是“成绩表”，`name` 是“名字”，`score_of` 是“查出谁的成绩”。`HashMap<&str, u32>` 是一张字典：键是一段文字，值是一个数，第 5 章讲过。第二段的 `HashMap::from([...])` 用括号里的几对值直接造一张表。
+7. 第一段的第 4 行和第 5 行合起来是一句，分开看。`scores.get(name)` 按名字查表，交回 `Option<&u32>`：找到了是一个指向数字的引用。`.copied()` 把数字本身复制出来，得到 `Option<u32>`。第 6 章讲过。
+8. 第 5 行的 `ok_or` 只在盒子是 `None` 时才起作用。它把 `None` 换成一个 `Err`，里面装着你交进去的东西。是 `Some` 它不动。前面“用一个表达式处理 `Result`”那一节讲过。紧跟的 `?` 看到 `Err`，就让 `score_of` 带着它返回。
+9. 提示。(1) 写 `format!("there is no score for {name}")`。`format!` 第 3 章讲过，它把拼好的话当作一个 `String` 交给你。这句话的意思是“没有谁的成绩”。(2) 想想前面错误三的改法里，`read_year` 是怎么把一个数装进 `Ok` 交回去的。照着写，把 `score` 装进 `Ok`。这里不要再加 `?`。第 5 行末尾那个 `?` 已经把数字取出来了，到这一行 `score` 已经是一个 `u32`。这是函数的最后一行，末尾不要加分号。
+10. 运行 `cargo run`，应该打印两行：`Ada scored 95`（Ada 得了 95 分）、`there is no score for Alan`（没有 Alan 的成绩）。
+11. 再想一想：把第 5 行末尾的 `?` 去掉，会怎样？先猜，再试。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+use std::collections::HashMap;
+
+fn score_of(scores: &HashMap<&str, u32>, name: &str) -> Result<u32, String> {
+    let score = scores.get(name).copied()   // Option<u32>
+        .ok_or(format!("there is no score for {name}"))?;   // None → Err(一句说明)
+    Ok(score)                               // 成功：交回 Ok(成绩)
+}
+```
+
+`main` 不用改，就是题目里第二段。
+
+再想一想：去掉 `?` 以后，`score` 变成了一个 `Result<u32, String>`，不再是 `u32`。下一行想把它装进 `Ok`，类型对不上。编译器报 `E0308`，报错里有一句 ``expected `u32`, found `Result<u32, String>` ``。意思是“要的是 `u32`，找到的却是一个 `Result`”。
+
+**关键要点**：`None` 只说“没有”，说不出为什么没有、缺的是谁。`ok_or` 在“没有”变成 `Err` 的那一步把说明写上。`?` 再把这个 `Err` 原样交回去，调用的人才看得到。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：失败了再试一次</strong>（点击展开）</summary>
+
+**挑战**：向设置服务要一项设置，网络不好时它会失败。写一个“最多试几次”的函数：某一次成功了，就把值交回去。每失败一次打印一行说明，然后接着试。试完还不行，才交回 `Err`。
+
+1. 看一眼提示符。它的最后要是某个项目的名字，比如 `score`，先输入 `cd ..`，回到上一级文件夹。然后用 `cargo new retry` 创建项目，再 `cd retry` 进入它。
+2. 进入以后，提示符的最后是 `retry` 就对了。不是的话，用文件资源管理器打开 `retry` 文件夹，在地址栏输入 `powershell`，按回车。终端就开在这个文件夹里。
+3. 输入法保持在英文。把 `src/main.rs` 换成下面两段，中间空一行。
+4. 第一段是题目给定的，不要改。它假装前两次调用总是失败。把第二段的两处 `/*  */` 换成真正的代码。
+
+```rust,ignore
+fn fetch_setting(name: &str, attempt: u32) -> Result<String, String> {
+    if attempt < 3 {
+        Err(String::from("the network is down"))   // 假装前两次总是失败
+    } else {
+        Ok(format!("{name} is ready"))
+    }
+}
+
+fn main() {
+    println!("{:?}", fetch_with_retry("port", 3));   // Ok("port is ready")
+    println!("{:?}", fetch_with_retry("host", 2));   // Err("gave up on host after 2 tries")
+}
+```
+
+```rust,ignore
+fn fetch_with_retry(name: &str, tries: u32) -> Result<String, String> {
+    for attempt in 1..=tries {
+        match fetch_setting(name, attempt) {
+            /*  */   // (1) 成功：带着 value 离开函数，交回 Ok(value)
+            Err(error) => println!("attempt {attempt} for {name} failed: {error}"),
+        }
+    }
+    /*  */   // (2) 每一次都失败了：交回 Err，里面是一句形如 "gave up on host after 2 tries" 的说明
+}
+```
+
+5. 先认识几个名字。`fetch_setting` 是“取设置”，`name` 是设置的名字。题目里用了两个：`port`（端口）和 `host`（主机）。`value` 是“值”。前两次 `fetch_setting` 交回 `Err`，消息是 `the network is down`（网络断了）。第三次起交回 `Ok`，消息是 `… is ready`（……准备好了）。
+6. `fetch_with_retry` 是“取不到就再试”，`tries` 是“最多试几次”。循环里的 `attempt` 是“现在是第几次尝试”。它俩只差几个字母，别看混。`1..=tries` 是“从 1 数到 `tries`，两头都算”。
+7. 第二段的循环里，`match` 分两种情况。失败那一支题目已经写好：打印一行说明。`failed` 是“失败了”。成功那一支和循环走完以后的事，留给你写。
+8. 提示。(1) 写 `Ok(value) => return Ok(value),`。`return` 让函数立刻结束，把 `Ok(value)` 交回去。它离开的是整个函数，不只是循环。循环里剩下的次数不再试。
+9. (2) 想想前面错误一的改法里，`Err(format!("not a port: {error}"))` 是怎么把一句说明装进 `Err` 的。照着写，引号里是 `gave up on {name} after {tries} tries`。`gave up` 是“放弃了”。这是函数的最后一行，末尾不要加分号。
+10. 运行 `cargo run`，应该打印六行：`attempt 1 for port failed: the network is down`、`attempt 2 for port failed: the network is down`、`Ok("port is ready")`、`attempt 1 for host failed: the network is down`、`attempt 2 for host failed: the network is down`、`Err("gave up on host after 2 tries")`。
+11. 再想一想：循环走完以后，为什么还能交回 `Err`？
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust,ignore
+fn fetch_with_retry(name: &str, tries: u32) -> Result<String, String> {
+    for attempt in 1..=tries {
+        match fetch_setting(name, attempt) {
+            Ok(value) => return Ok(value),                    // 成功了：带着值离开函数
+            Err(error) => println!("attempt {attempt} for {name} failed: {error}"),
+        }
+    }
+    Err(format!("gave up on {name} after {tries} tries"))   // 每一次都失败了
+}
+```
+
+第一段不用改，就是题目里那段。
+
+再想一想：循环里每一次失败都只打印一行，没有 `return`。所以循环会一轮一轮走完。走完以后，函数接着往下走。最后一行就是它交回去的东西。这一行末尾没有分号，第 4 章“代码能算出一个值”讲过。
+
+**关键要点**：失败是一个值，所以“重试”就是一个普通的循环。成功用 `return Ok(…)` 离开。失败记一笔再试。最后把“试过了还是不行”交回给调用的人。JavaScript 里，同样的事要用 `try`/`catch` 包住每一次调用。
 
 </details>
 </details>
