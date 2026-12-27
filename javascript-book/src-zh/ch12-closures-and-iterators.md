@@ -198,6 +198,53 @@ fn main() {
 - `impl Fn(i32) -> i32` 就是第 10 章的 `impl Trait`，相当于 TypeScript 里的 `(x: number) => number`；写全了是 `fn apply<F: Fn(i32) -> i32>(f: F, x: i32)`。
 - 被返回的闭包不能借用任何会随函数一起消失的东西，所以要 `move`。写成 `-> impl Fn(i32) -> i32`，函数只能返回一种具体的闭包；要装好几种，比如放进一个列表（`Vec<Box<dyn Fn(i32) -> i32>>`）或结构体的一个字段里，类型就得是 `Box<dyn Fn(i32) -> i32>`，和第 10 章一样。
 
+### 进阶（选读）：每个计数器记住自己的数
+
+读不懂可以先跳过，不影响后面的章节。
+
+上一节的 `make_adder` 交出一个闭包。那个闭包只是读它记下的 `n`，从来不改它。这一节换一种也很常见的用法：交出来的闭包要**改**自己记下的东西。JavaScript 里有一个经典的例子，计数器。
+
+```js
+// JavaScript —— makeCounter 每被调用一次，就造出一个新的、互不相干的计数器
+function makeCounter() {
+  let count = 0;                     // 每次进到 makeCounter，都新造一个 count，从 0 开始
+  return () => { count += 1; return count; };
+}
+const a = makeCounter();
+const b = makeCounter();
+console.log(a(), a(), b());          // 1 2 1
+console.log(a(), b());               // 3 2 —— a 和 b 各数各的
+```
+
+上面这段 JavaScript 代码做的事：`makeCounter` 是“造计数器”的函数。每调用它一次，它就新造一个变量 `count`（次数），从 0 开始。然后交出一个箭头函数。这个箭头函数没有参数，做的事有两步：把 `count` 加 1，再把加完以后的 `count` 交出来。花括号体里要靠 `return` 交出结果。`a` 和 `b` 是两次分别造出来的计数器。`a` 被调用三次，得到 1、2、3。`b` 被调用两次，得到 1、2。它们各记各的 `count`，互不干扰。
+
+```rust
+// Rust —— 返回的闭包要改自己记下的 count：拿到它的人得写 mut
+fn make_counter() -> impl FnMut() -> i32 {
+    let mut count = 0;                  // 闭包要改这一份，所以它是 mut 的
+    move || { count += 1; count }       // move：count 归闭包自己所有
+}
+
+fn main() {
+    let mut a = make_counter();         // a 每调用一次自己就会变，所以 a 也是 mut 的
+    let mut b = make_counter();
+    println!("{} {} {}", a(), a(), b());   // 1 2 1
+    println!("{} {}", a(), b());           // 3 2
+}
+```
+
+上面这段 Rust 代码做的事和 JavaScript 那段一样。打印的也是 `1 2 1` 和 `3 2`。想亲眼看，就把它换进 `hello` 项目的 `src/main.rs`，运行一次 `cargo run`。和 `make_adder` 比，有三处不一样，全都来自“闭包要改东西”这一件事：
+
+- 返回类型是 `impl FnMut() -> i32`，不是 `impl Fn() -> i32`。括号是空的，意思是这个闭包不收参数。闭包会改 `count`，它是 `FnMut` 闭包。三种闭包是前面“Fn、FnMut 和 FnOnce”那一节讲的。
+- `count` 要写成 `let mut count`。闭包拿进去的那一份能不能改，看的是原来这个变量能不能改。打比方：闭包带走的是 `count` 的复印件。原来那份不许改，复印件也就不许改。
+- `a` 和 `b` 也要写 `let mut`。调用一个会改东西的闭包，就是在改存它的那个变量。
+
+这里同样要写 `move`，这一点和 `make_adder` 一样。原因也一样：闭包要被返回出去，不能只借函数里的东西，得把它带走。少了它会怎样，见本章常见错误二的后一半。`count` 是 `i32`，属于 `Copy` 类型。所以 `move` 只是把 0 复制一份，交给新造的闭包。每调用一次 `make_counter()`，就复制一份新的 0。两个计数器各拿一份，所以各数各的。
+
+Rust 那段代码的第 4 行是 `move || { count += 1; count }`，行号把第一行注释算进去了。把这段代码整个换进 `src/main.rs`、第一行就是那条注释的话，它在你的文件里也是第 4 行。编译器报错时数的就是这个行号。这一行的花括号里有两句。前一句 `count += 1;` 末尾有分号，是给 `count` 加 1。后一句只有一个 `count`，末尾没有分号。这是第 4 章“代码也能算出一个值”那一节讲的：花括号里最后一句不加分号，就是把它交出去。
+
+代码里一共有三个 `let mut`，分别写在 `count`、`a`、`b` 前面。少写任何一个，编译器都会拦下来。它还会在 `help`（帮助）里告诉你该把 `mut` 加回哪一行。其中少写 `a` 前面那个会怎样，见常见错误二的前一半。那里的变量叫 `tick`，不叫 `a`。错误二里两种少写都有：前一半讲少写 `mut`，后一半讲少写 `move`。
+
 ***
 
 ## 迭代器对比数组方法
@@ -247,6 +294,88 @@ fn main() {
 上面这段 Rust 代码做的事：前半段和 JavaScript 那段一样，`map`、`filter`、`collect` 造出 `doubled` 和 `big`，`fold` 算出 36，打印的结果分毫不差。后半段是专门用来看“惰性”的：`loud` 是一条只写好了计划的迭代器链，每映射一项都要打印一句 `mapping …`；可它造好之后什么也没打印，反倒是后面那句 `nothing has run yet` 先出现。直到 `loud.collect()` 真正来要元素，六句 `mapping` 才一口气冒出来。
 
 `reduce` 和 `fold` 干的是同一件事——都是一个带两个参数的函数，累积值在前——但参数的顺序正好相反：`reduce(callback, start)` 是回调函数在前、起始值在后；`fold(start, closure)` 是起始值在前、闭包在后。`fold` 一定要给起始值；`reduce` 不给的话，就拿数组的第一个元素当起始值，碰上空数组则会抛出一个异常。把 `collect` 去掉，就什么也不会运行：编译器会警告说这个迭代器没有被用上。
+
+### 进阶：用最简单的话再说一遍：闭包和迭代器
+
+这一章前面出现了很多词：捕获、借用、`move`、`Fn`、`FnMut`、`FnOnce`、适配器、消费方法、惰性。词一多，人就容易糊涂。这一节先把这些词放到一边，只用最简单的话，把两样东西各说成一句。
+
+- **闭包**：一张写着“要做的事”的便条。上面除了要做的步骤，还顺手记下了它用到的、外面的变量。
+- **迭代器**：一条传送带。`map`、`filter` 是在传送带旁边记下要加的加工站，这是画图纸，这时不开工。要等最后 `collect` 或 `for` 来收东西，才照着图纸开工。
+
+> **💡 生活比喻**
+> 便条的比方，这一章开头讲过：闭包是一张写着“要做的事”的便条。上面除了要做的步骤，还顺手记下了几个常用的电话号码。以后不管谁拿着这张便条，都能照着号码打过去。传送带的比方，前面“迭代器对比数组方法”那一节讲过：迭代器是一条传送带，旁边装着一台台加工站，零件一个一个传过去。关键在于：传送带末端没有人站着收东西，传送带就不动。这一节多说一句：`map`、`filter` 做的事，是在传送带旁边记下要加的加工站、它要做什么。这一步是画图纸。图纸画好了，传送带还是那条传送带，只是还没开。
+>
+> 对应到程序里：便条上“要做的步骤”是闭包的代码。便条上“记下的电话号码”，是它记住的外面的变量，专业名字叫**捕获**。传送带是迭代器。记在传送带旁边的加工站，是 `map`、`filter` 这些方法，专业名字叫**适配器**。照着图纸开工、站在末端收东西的人，是 `collect` 这样的**消费方法**，或者一个 `for` 循环。先画图纸、不开工，专业名字叫**惰性**。
+
+先看闭包。下面这段代码里，闭包用到了外面的一个变量：
+
+```rust
+// Rust —— 便条上顺手记下它用到的 bonus
+fn main() {
+    let bonus = 10;                        // 外面的一个变量
+    let add_bonus = |x| x + bonus;         // 便条上记下 bonus
+    println!("{}", add_bonus(5));          // 15 —— 便条上记的 bonus 是 10
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号把第一行注释算进去：
+
+- 第 3 行造了一个变量 `bonus`（奖金），它的值是 10。
+- 第 4 行是一个闭包，存进了 `add_bonus`（加奖金）。它就是一张便条。两条竖线之间写的是参数，也就是交给它的东西。这里只有 `x`。竖线后面写的是它要做的活：`x + bonus`。活里用到了 `bonus`。可 `bonus` 不是传进来的，是它从外面记下的变量。便条上就顺手记下了 `bonus`。
+- 第 5 行调用 `add_bonus(5)`。把 5 当作 `x` 交给它。它照着便条上记的 `bonus` 是 10，算出 5 + 10，打印 `15`。
+
+这就是“捕获”：闭包把外面用到的变量记下来，留着自己用。JavaScript 的闭包也这么干。Rust 只多管一件事：闭包记下来的这些东西，是借来用的，还是归它自己的。这些是前面“捕获变量：借用还是移动”那一节讲的，这里不再重复。
+
+再看迭代器。下面这段代码里，`map` 后面那对花括号里有一句打印。看它什么时候才打印：
+
+```rust
+// Rust —— map 只是画图纸：collect 一来收东西，花括号里的活才开始干
+fn main() {
+    let nums = vec![1, 2, 3];
+    let plan = nums.iter().map(|x| {               // 只是画图纸：花括号里的活一样也还没干
+        println!("working on {x}");
+        x * 2
+    });
+    println!("plan is ready");                        // 这一行先出现
+    let result: Vec<i32> = plan.collect();            // collect 一来收东西，才打印 working on 1、2、3
+    println!("{result:?}");                           // [2, 4, 6]
+}
+```
+
+运行它，程序自己打印五行。cargo 打印的 `Compiling`、`Finished`、`Running` 三行不算。五行是：先 `plan is ready`（图纸画好了），再三句 `working on`（正在加工），最后 `[2, 4, 6]`。逐行看：
+
+- 第 3 行，`nums` 是一列数：1、2、3。
+- 第 4 行到第 7 行是一整句，画的是一张图纸。`nums.iter()` 是传送带。`map` 是在传送带旁边记下一个加工站。`plan`（计划）里存的就是这条传送带，连同记下的加工站。这时传送带还没开。
+- 加工站里写的活有两步：打印一句 `working on`，再把数乘 2。画图纸时只是写下这些活。所以这时候一句 `working on` 都没打印。
+- 第 8 行打印 `plan is ready`。它先出现，证明上面真的没开工。
+- 第 9 行 `collect()` 来收东西了。它照着图纸开工，传送带这才开起来。一口气打印三句 `working on`，算出三个新数，存进 `result`（结果）。
+- 第 10 行打印 `[2, 4, 6]`。
+
+传送带是这样开起来的。链上排在后面的站，向前面的站要东西。`collect` 排在最后，它向排在它前面的 `map` 要东西。要一个，`map` 才向传送带要一个数、加工一个。排在后面的站不要了，前面的站就不做。
+
+这里没有写 `.copied()`，下面 `for` 循环那段也没写。规则是这样。`nums.iter()` 放上传送带的是指向数字的引用，也就是 `&i32`（第 7 章讲过）。只要链上算出了新的数字，比如这里的 `map` 把数乘 2，收进 `Vec` 时就不用 `.copied()`。只有想把传送带上的数字原样收进 `Vec`，比如 `filter` 完不再 `map`，才要接一个 `.copied()`。后面“三条规则”的第二条说的也是它。
+
+`for` 循环也算“来收东西的人”。一进循环，传送带就开：
+
+```rust
+// Rust —— for 循环也是一样：一进循环，传送带才开
+fn main() {
+    let nums = vec![1, 2, 3];
+    for doubled in nums.iter().map(|x| x * 2) {
+        println!("{doubled}");               // 2、4、6，各占一行
+    }
+}
+```
+
+上面这段 Rust 代码做的事：`for` 后面的 `nums.iter().map(|x| x * 2)` 是一条传送带，旁边记好了加工站 `map`。图纸已经画好，只是还没开工。循环每转一圈，就向它要一个数。要一个，它才加工一个。加工出来的数交给 `doubled`（翻倍后的数），打印 `2`、`4`、`6`，各占一行。
+
+为什么要先画图纸，不直接干活？因为图纸画好以后，还能接着加站。比如只想要前两个。可以再接一个站，叫 `.take(2)`，接在 `map` 后面、`collect` 前面。`take(2)` 只放行两个。后面“调整序列的形状”那一节会讲它。接上它以后，排在后面的 `take` 放行两个就不要了。前面的 `map` 就不做。后面用不上的数，真的不用加工。想亲眼看一遍，做本章练习里的“传送带在哪儿停下”那一题。
+
+回头再看这一章前面的几句话，现在能读懂了：
+
+- 这一章开头的名词表说“惰性：先记下要做什么，等到真正需要结果时才动手”。记下的就是图纸。动手，就是 `collect` 或 `for` 来收东西。
+- 开头还说“一条链什么也不干，直到有东西来消费它”。消费它，就是来收东西。
+- “迭代器对比数组方法”那一节的名词表里，适配器那一条说：只记下“要做什么”，不动手。适配器就是 `map`、`filter` 这些加工站。
 
 ### iter()、into_iter() 和 iter_mut()
 
@@ -344,6 +473,47 @@ fn main() {
 
 `zip` 走到较短的那个序列的尽头就停：`names` 只有三个，所以只配出三对。
 
+### 进阶：筛掉不合格的结果：`filter_map`
+
+前面的链都是对已有的元素加工。真实的项目里还有很常见的一步：把一段文字解析成数字。有的解析得成，有的解析不成。这时要把两件事一起做：解析得成的留下来，解析不成的丢掉。`filter_map` 就是干这个的一站。它的名字是 `filter` 和 `map` 合起来的。一站做两件事：先像 `map` 那样变换每个元素，再像 `filter` 那样把不合格的丢掉。
+
+> **📖 名词解释**（这一节的词）
+> - **`filter_map`**：`filter` 和 `map` 合成的一站。它把每个元素交给闭包，要闭包交出一个 `Option` 盒子。`Some(值)` 就留下这个值，`None` 就丢掉这一项。
+
+先看 JavaScript 怎么写：
+
+```js
+// JavaScript —— map 以后再 filter：把解析不成数字的那几项（NaN）丢掉
+const inputs = ["12", "7", "oops", "40"];
+const numbers = inputs.map((s) => Number.parseInt(s, 10)).filter((n) => !Number.isNaN(n));
+console.log(numbers);                            // [ 12, 7, 40 ]
+```
+
+上面这段 JavaScript 代码做的事：`inputs`（输入的文字）是四段文字。`map` 先对每一段调用 `Number.parseInt(s, 10)`，把文字解析成整数。第二个参数 `10` 的意思是“按十进制”。`"12"` 解析成 12。`"oops"` 里一个数字都没有，得到的是 `NaN`，意思是“这不是一个数”（第 1 章讲过）。接着 `filter` 把 `NaN` 丢掉。`Number.isNaN(n)` 是在问“`n` 是不是 NaN”。前面的 `!` 把答案反过来。所以留下的是“不是 NaN”的那几项，结果是 `[ 12, 7, 40 ]`。
+
+```rust
+// Rust —— filter_map：一步做完“转换，不合格的丢掉”
+fn main() {
+    let inputs = ["12", "7", "oops", "40"];
+    let numbers: Vec<i32> = inputs.iter()
+        .filter_map(|s| s.parse::<i32>().ok())   // parse 给 Result；ok() 把它变成 Option
+        .collect();
+    println!("{numbers:?}");                      // [12, 7, 40]
+}
+```
+
+上面这段 Rust 代码做的事和 JavaScript 那段一样，结果也是 `[12, 7, 40]`。可链上只用了 `filter_map` 一站。逐行看。行号把第一行注释算进去：
+
+- 第 3 行，`inputs` 是同样四段文字。
+- 第 4 行到第 6 行是一整句。`inputs.iter()` 是传送带，`filter_map` 是加工站。`collect` 在末端收东西，收进 `numbers`（解析出来的数）。
+- 第 5 行是加工站里的活。`filter_map(|s| …)` 把每个元素交给闭包。元素是一段文字，交到闭包手里就是 `s`（一段文字）。闭包里写的是 `s.parse::<i32>().ok()`，这一串分两层，从里往外看。
+- 里层 `s.parse::<i32>()` 把一段文字解析成 `i32` 这种数字（第 2 章讲过）。它交出的是一个 `Result` 盒子：解析得成是 `Ok(数字)`，解析不成是 `Err(错误)`（第 9 章讲过）。
+- 外层 `.ok()` 把它变成 `Option` 盒子：`Ok(数字)` 变 `Some(数字)`，`Err` 变 `None`。
+- `filter_map` 看闭包交回来的盒子。`Some` 就把里面的值放到传送带上，`None` 就当这一项没来过。
+- 所以 `"12"`、`"7"`、`"40"` 解析出来的数字 12、7、40 留下。`"oops"` 解析不出来，悄悄丢掉。最后打印 `[12, 7, 40]`。
+
+什么时候该用它：链上某一步可能成功、可能失败，比如这里的 `parse`。它交出 `Option` 或 `Result`。失败的那些你不在乎，丢掉就行。失败不能丢的时候，别写 `.ok()`。老老实实用 `for` 循环加 `match`，把每一种情况都处理到（第 9 章）。JavaScript 那段也一样悄悄丢掉了 `"oops"`。想告诉用户“第 3 项解析不出来”，两边都得换成 `for` 循环。
+
 ### 用 collect 收进 Vec、HashMap 或 String
 
 > **📖 名词解释**（这一节的词）
@@ -393,6 +563,252 @@ fn main() {
 | `arr.map((x, i) => …)` / 数组没有 `zip` | `.enumerate()` / `.zip(other)` |
 | `arr1.concat(arr2)` / `[...arr].reverse()` | `.chain(other)` / `.rev()` |
 | `arr.join("")` / `Object.fromEntries(pairs)` | `.collect::<String>()` / `.collect::<HashMap<_, _>>()` |
+
+***
+
+## 进阶：这一章常见的三个错误
+
+这一章的代码，闭包和迭代器各占一半。最容易卡住人的是三个小地方。下面一个一个看。
+
+下面几段是写错的代码，看它错在哪就行。想亲眼看报错，就把它换进 `hello` 项目的 `src/main.rs`，运行一次。看完把它换下来，再换下一段。每段改好的代码也换进去运行一次，看它打印什么。操作办法和前面几章一样：
+
+- 先把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。
+- 用编辑器打开 `hello` 项目里的 `src/main.rs`。把要试的那段代码粘进去，原来的内容整个换掉。保存。
+- 用文件资源管理器打开 `hello` 文件夹。在地址栏输入 `powershell`，按回车。提示符的最后是 `hello`，就说明对了。
+- 在这个窗口里运行 `cargo run`。第一行中文注释可以不打。不打的话，报错里的行号各减 1，下面说的“代码第 N 行”也各减 1。
+
+看报错只看三处，第 2 章说过。`error:` 或 `warning:` 开头的那一行是结论。`-->` 开头的那一行是地点。代码下面的箭头指出位置。别的行先不用管。
+
+这一章有两种数行的说法：
+
+- **代码第 N 行**：你打进 `main.rs` 的行，第一行注释也算。
+- **报错第 N 行**：书里引的那段报错，从 `warning:` 或 `error:` 那一行数起。
+
+下面的报错照 Windows 的屏幕抄，路径里的斜杠是 `\`。macOS 和 Linux 上写成 `src/main.rs`。
+
+### 错误一：写了 `map`，没有人来收东西
+
+在 JavaScript 里，`arr.map(f)` 一调用就立刻执行，交出一个新数组。照着这个印象，很容易把 Rust 写成下面这样：
+
+```rust,ignore
+// Rust —— ❌ 写了 map，没有接 collect，结果也没有人用
+fn main() {
+    let nums = vec![1, 2, 3];
+    nums.iter().map(|x| x * 2);
+    println!("{nums:?}");
+}
+```
+
+这一次编译能通过，程序也跑了。第一次运行时，cargo 先打印一行 `Compiling`（正在编译），然后才是 `warning`。书里省略了 `Compiling` 那一行，从你输入的命令开始抄：
+
+```bash
+$ cargo run
+warning: unused `Map` that must be used
+ --> src\main.rs:4:5
+  |
+4 |     nums.iter().map(|x| x * 2);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: iterators are lazy and do nothing unless consumed
+...
+[1, 2, 3]
+```
+
+`warning` 那一段完了，cargo 还会打印 `Finished`、`Running`（编译完成、正在运行）。然后才是程序打印的 `[1, 2, 3]`。书里用 `...` 省略了这些，还省略了另一句 `note`。报错里只画着一条竖线的行，是代码左边的边框，不用管。
+
+按三处来看：
+
+- **结论**（报错第 1 行）：`warning` 是“警告”。`unused` 是“没用上”，`that must be used` 是“必须被用上”。说的是你造出来的这个 `Map` 没有人用。`Map` 是“接了 `map` 这一站的传送带”的类型名。
+- **地点**（报错第 2 行）：`src\main.rs:4:5`，代码第 4 行、第 5 个字符。数的时候，行首的空格也算一个字符。这一行开头有 4 个空格，所以第 5 个字符正是 `nums` 的 `n`。
+- **箭头**（报错第 5 行）：`^^^^` 指着 `nums.iter().map(|x| x * 2)` 这一整句。
+
+下面那行 `note` 是“说明”。它写的是 `iterators are lazy and do nothing unless consumed`。意思是“迭代器是惰性的，没有东西来消费它，它就什么也不做”。这正是前面刚讲过的：`map` 只是画图纸。第 4 行画好了图纸，这一句就结束了。没有人来收东西，传送带没开。乘 2 的活一样也没干，算出来的结果也没人收，等于白写了。能证明这一点的，是上面那条警告。不是最后那行 `[1, 2, 3]`：那一行打印的是 `nums`，它本来就是 `[1, 2, 3]`。
+
+为什么只是警告，不是报错：编译器不知道你是不是故意只画图纸。可它知道，造了传送带又不用，十有八九是忘了什么。所以它提醒一句，程序照常运行。
+
+怎样改：在链的末尾接上 `collect`，把结果收进一个 `Vec`：
+
+```rust
+// Rust —— ✅ 链的末尾接上 collect：有人来收，传送带才开
+fn main() {
+    let nums = vec![1, 2, 3];
+    let doubled: Vec<i32> = nums.iter().map(|x| x * 2).collect();
+    println!("{doubled:?}");           // [2, 4, 6]
+    println!("{nums:?}");              // [1, 2, 3] —— 原来的 Vec 没有变
+}
+```
+
+上面这段 Rust 代码做的事：第 4 行接上了 `collect`。传送带开起来，三个数各乘 2，收进 `doubled`（翻倍后的数）。第 5 行打印 `[2, 4, 6]`。原来的 `nums` 没有变，第 6 行打印的还是 `[1, 2, 3]`。
+
+还有一种也会出错的情况：把结果交给一个写明类型的变量，却不接 `collect`。
+
+```rust,ignore
+// Rust —— ❌ 把结果交给写明类型的变量，却忘了接 collect
+fn main() {
+    let nums = vec![1, 2, 3];
+    let doubled: Vec<i32> = nums.iter().map(|x| x * 2);
+    println!("{doubled:?}");
+}
+```
+
+这时编译器不再只是警告，直接报错。结论那行是 `mismatched types`，“类型对不上”：
+
+```text
+error[E0308]: mismatched types
+ --> src\main.rs:4:29
+  |
+4 |     let doubled: Vec<i32> = nums.iter().map(|x| x * 2);
+```
+
+再往下一行书里没抄，它太长。它的意思是：你说了要 `Vec<i32>`，等号后面交出来的却是一个 `Map`。`Map` 就是一条传送带，不是 `Vec`。改法一样，末尾接 `collect`。
+
+### 错误二：闭包要改外面的变量，少写了一个词
+
+少写的词有两个，一个是 `mut`，一个是 `move`。先说 `mut`。前面“捕获变量”那一节的例子里，`increment` 这个闭包要给 `count` 加 1。所以存它的变量写成了 `mut`。照着抄的时候，很容易漏掉。下面是同一个闭包，改名叫 `tick`（滴答一下），故意不写 `mut`：
+
+```rust,ignore
+// Rust —— ❌ 闭包要改 count，存闭包的变量却没写 mut
+fn main() {
+    let mut count = 0;
+    let tick = || count += 1;
+    tick();
+    println!("{count}");
+}
+```
+
+编译器报的错，只留重要的几行：
+
+```text
+error[E0596]: cannot borrow `tick` as mutable, as it is not declared as mutable
+ --> src\main.rs:5:5
+  |
+4 |     let tick = || count += 1;
+  |                   ----- calling `tick` requires mutable binding due to mutable borrow of `count`
+5 |     tick();
+  |     ^^^^ cannot borrow as mutable
+help: consider changing this to be mutable
+```
+
+按三处来看：
+
+- **结论**（报错第 1 行）：`tick` 没有声明成可变的，所以不能改它。`E0596` 这个编号第 5 章的常见错误里见过。说的都是“变量没写 `mut`，却有人要改它”。
+- **地点**（报错第 2 行）：`src\main.rs:5:5`，代码第 5 行、第 5 个字符，空格也算。正是 `tick();` 这一句。
+- **箭头**：有两组。`^^^^` 在代码第 5 行，指着 `tick`。`-----` 在代码第 4 行，指着 `count`。它旁边那句英文，前半句是说“调用 `tick` 需要一个可变的变量”。后半句 `due to mutable borrow` 是说原因：这个闭包借去改了 `count`。
+
+为什么错：调用 `tick()`，就是让闭包去改 `count`。对编译器来说，这就是在改 `tick` 自己带着的东西。第 3 章讲过，不带 `mut` 的变量不能改。`count` 写了 `mut`，只说明 `count` 能改。`tick` 没写，所以调用不了。
+
+怎样改：`help`（帮助）已经把改法写出来了。上面引的报错，最后一行就是它的第一句。它下面还有三行，补全了是这样：
+
+```text
+help: consider changing this to be mutable
+  |
+4 |     let mut tick = || count += 1;
+  |         +++
+```
+
+`consider changing this to be mutable` 是“考虑把这个变量改成可变的”。它摘出了代码第 4 行，已经改好。`+++` 画在 `let` 后面空着的那个位置上，正是要加 `mut` 的地方。照它改：
+
+```rust
+// Rust —— ✅ 存闭包的变量写成 mut，才能调用它
+fn main() {
+    let mut count = 0;
+    let mut tick = || count += 1;      // 调用 tick 会改 count，所以 tick 得是 mut 的
+    tick();
+    tick();
+    println!("{count}");               // 2
+}
+```
+
+上面这段 Rust 代码做的事：`tick` 加了 `mut`，就能调用了。调用两次，`count` 变成 2。打印 `2`。
+
+再说 `move`。把闭包返回出去的时候，容易少写的是它。前面的进阶选读里，`make_counter` 的闭包前面有一个 `move`。没读过那一节也不要紧，下面的代码是完整的。`make_ticker`（造一个会滴答的计数器）和它差不多，把 `move` 漏掉了。第一行 `-> impl FnMut() -> i32` 是返回类型：交出来的是一个 `FnMut` 闭包，括号是空的，不收参数，交出一个 `i32`。
+
+```rust,ignore
+// Rust —— ❌ 把闭包返回出去，却忘了 move
+fn make_ticker() -> impl FnMut() -> i32 {
+    let mut count = 0;
+    || { count += 1; count }
+}
+
+fn main() {
+    let mut tick = make_ticker();
+    println!("{} {}", tick(), tick());   // 想打印 1 2
+}
+```
+
+编译器报的错，只留重要的几行：
+
+```text
+error[E0373]: closure may outlive the current function, but it borrows `count`, which is owned by the current function
+ --> src\main.rs:4:5
+  |
+4 |     || { count += 1; count }
+  |     ^^   ----- `count` is borrowed here
+  |     |
+  |     may outlive borrowed value `count`
+```
+
+按三处来看：
+
+- **结论**（报错第 1 行）：闭包可能比当前这个函数活得久。可它只是借用了 `count`，而 `count` 属于当前这个函数。`outlive` 是“活得比……久”，`borrows` 是“借用”，`owned by` 是“归……所有”。
+- **地点**（报错第 2 行）：代码第 4 行、第 5 个字符，空格也算。正是闭包开头的那两条竖线。
+- **箭头**：`^^` 指着 `||`，也就是这个闭包。`-----` 指着 `count`，旁边说“`count` 是在这里被借用的”。报错第 6 行那根竖线不是边框。它是从 `^^` 底下画下来的线，连到报错第 7 行那句话。那句话是 `may outlive borrowed value`，“可能比借来的值活得更久”，说的是这个闭包。
+
+为什么错：`count` 是在 `make_ticker` 里造的。函数一结束，它就没了。可闭包被返回出去，还要继续活，继续改 `count`。借来的东西不能带出函数。`make_adder` 那一节讲过同一个编号 `E0373`，当时也是忘了 `move`。
+
+怎样改：闭包前面加上 `move`，写成 `move || { count += 1; count }`。`count` 就归闭包自己所有，跟着闭包一起离开函数。前面进阶选读里的 `make_counter` 就是这么写的。改完编译通过，打印 `1 2`。
+
+### 错误三：对迭代器取下标
+
+`Vec` 能用下标取一项，比如 `nums[0]`。传送带不能。写成下面这样就错了：
+
+```rust,ignore
+// Rust —— ❌ 对迭代器取下标
+fn main() {
+    let nums = vec![1, 2, 3];
+    let first = nums.iter()[0];
+    println!("{first}");
+}
+```
+
+编译器报的错，全文只有几行：
+
+```text
+error[E0608]: cannot index into a value of type `std::slice::Iter<'_, {integer}>`
+ --> src\main.rs:4:28
+  |
+4 |     let first = nums.iter()[0];
+  |                            ^^^
+```
+
+按三处来看：
+
+- **结论**（报错第 1 行）：不能对这样的值取下标。`index into` 是“取下标”。后面的 `std::slice::Iter<'_, {integer}>` 是这个值的类型名。它读作“std 里面的 slice 里面的 Iter”。`slice` 是“切片”，`Iter` 就是迭代器的英文。中间的 `'_, {integer}` 是编译器的写法，先不用管。
+- **地点**（报错第 2 行）：`src\main.rs:4:28`，代码第 4 行、第 28 个字符，空格也算。数下去正好落在 `[0]` 的那个方括号上。
+- **箭头**（报错第 5 行）：`^^^` 指着 `[0]`。
+
+为什么错：`nums.iter()` 交回来的是一条传送带，不是 `Vec`。传送带只能往前走，不能挑着拿。第 2 章的进阶选读说过：走过去的格子就空了。想从头数，得换一条新的传送带。所以它没有“第 0 个”可取。
+
+怎样改：两种办法，看你要什么。要第 0 个，下标写在 `Vec` 上。要“下一个”，先把传送带存进一个变量，再对它调用 `next()`。`next` 的意思就是“下一个”：
+
+```rust
+// Rust —— ✅ 取第一个：下标写在 Vec 上，或者把传送带存进变量，一次一次要“下一个”
+fn main() {
+    let nums = vec![1, 2, 3];
+    println!("{}", nums[0]);                  // 1 —— 下标写在 Vec 上
+    let mut belt = nums.iter();               // belt：把传送带存进一个变量。next 要挪它，所以写 mut
+    println!("{:?}", belt.next());            // Some(1)
+    println!("{:?}", belt.next());            // Some(2) —— 还是同一条传送带，往前走了一格
+}
+```
+
+上面这段 Rust 代码做的事：第 4 行对 `Vec` 取下标，打印 `1`。第 5 行把一条新传送带存进 `belt`（传送带）。调用 `next` 会把它往前挪，所以 `belt` 得写 `mut`。第 6 行调用 `belt.next()`，要一个，交回 `Some(1)`。第 7 行再要一个，交回 `Some(2)`。还是同一条传送带，往前走了一格。传送带空了时，`next()` 交回 `None`。交回来的是 `Option` 盒子，这样的盒子要用第 3 章的 `{:?}` 才能打印，所以这里写的是 `{:?}`。
+
+注意，每行都写 `nums.iter().next()` 也能编译，程序也会跑。可是每写一次 `nums.iter()`，都是一条新传送带。第 2 章的进阶选读说过这件事。所以每次都是 `Some(1)`，永远拿不到第二个。想要好几个，就像上面这样存进一个变量，再一次一次调用 `next()`。或者直接用 `for` 循环。
+
+写错的三段、改好的三段都试完，把 `hello` 项目里的 `main.rs` 改回去。`main` 里只留原来那一行 `println!("Hello, world!");`。
+
+> 📌 **另请参阅：** [第 10.1 章 — 泛型约束](ch10-1-generic-constraints.md) 讲过怎样亲手为一个类型实现 `Iterator` 这张清单；[第 13 章 — 并发](ch13-concurrency.md) 会讲把 `move` 闭包交给线程。
 
 ---
 
@@ -477,6 +893,190 @@ fn main() {
 运行它，打印 `3 9`：`"the"` 出现了 3 次，一共有 9 个不同的词。
 
 **关键要点**：`fold` 收一个起始值和一个闭包，闭包交出下一轮的累积值；用 `HashMap` 当累积值、在闭包里用 `entry`，它就成了一个数词频的工具。用 `for` 循环加 entry API 也能做同样的事，而且在这里更好读；`fold` 适合的是很短的一步。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：迭代器链和循环互相改写</strong>（点击展开）</summary>
+
+**挑战**：一列数里挑出奇数，各乘 3。分两步。第一步用迭代器链写，再在链上加一个 `take(3)`。第二步用 `for` 循环做出 `take(3)` 的效果。
+
+1. 先做准备：
+   - 把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。
+   - 用编辑器打开 `hello` 项目里的 `src/main.rs`。
+   - 用文件资源管理器打开 `hello` 文件夹。在地址栏输入 `powershell`，按回车。提示符的最后是 `hello`，就说明对了。下面的命令都在这个窗口里运行。
+2. 第一步，把 `src/main.rs` 的内容整个换成下面的骨架，保存。中文注释可以不打。
+   - 把两处 `/*  */` 换成真正的代码。
+   - `/*  */` 平时是注释的写法，这里当成留给你的空位：整个删掉，把代码写在那里。
+   - `tripled` 是“乘了 3 的结果”，`first_three` 是“前三个”。`nums` 里的奇数有四个：7、9、5、11。各乘 3 是 21、27、15、33。
+
+```rust,ignore
+fn main() {
+    let nums = vec![4, 7, 2, 9, 5, 8, 11];
+    let tripled: Vec<i32> = /* (1) */;           // 用 filter 和 map 写一条链，以 collect 结尾
+    println!("{tripled:?}");                      // [21, 27, 15, 33]
+    let first_three: Vec<i32> = /* (2) */;       // 同一条链，再加一个 take(3)
+    println!("{first_three:?}");                  // [21, 27, 15]
+}
+```
+
+3. 第一步的提示，分两处：
+   - **(1)** 给代码。写 `nums.iter().filter(|n| *n % 2 == 1).map(|n| n * 3).collect()`。`filter` 留下奇数，`map` 乘 3。链上有 `map`，算出了新的数字，所以收进 `Vec` 时不用接 `.copied()`。
+   - **(1) 里的星号**是固定写法，照着写就行：`filter` 里写 `*n % 2 == 1`，`map` 里写 `n * 3`。想知道为什么：`filter` 交给闭包的，比传送带上的东西多包了一层，`*n` 是拆掉这层包装。`map` 交给闭包的就是传送带上的东西，不用拆。Rust 允许拿着它直接乘，它自己去取后面的数字。前面“三条规则”的第一条说的就是这个。
+   - **(2)** 不给代码。想一想前面“调整序列的形状”那一节里的 `take(3)`。把它接在 `map` 后面、`collect` 前面。照 (1) 的样子，整条链再写一遍。
+4. 运行 `cargo run`。应该打印两行：`[21, 27, 15, 33]` 和 `[21, 27, 15]`。
+5. 第二步，把 `src/main.rs` 的内容整个换成下面的骨架，保存。只有一处空位，要写三行。
+   - 第一步用的是 `vec![ … ]`，造的是 `Vec`。这一步换成了方括号 `[ … ]`，它造的是数组，长度固定不变。为什么换？这一步要走一遍的那列数，不用往里添东西，也不用拿走东西，用数组就够了。
+   - `for n in [ … ]` 里没有写 `.iter()`。数组自己走一遍，交出来的就是数字本身，不是引用。所以 `n % 2` 和 `n * 3` 都不用星号。
+
+```rust,ignore
+fn main() {
+    let mut first_three_loop = Vec::new();       // 用循环收的前三个：先来一个空的 Vec
+    for n in [4, 7, 2, 9, 5, 8, 11] {            // 数组里的数一个一个交给 n，和 for n in nums 一样
+        if n % 2 == 1 {
+            first_three_loop.push(n * 3);        // 奇数：乘 3 以后放进去
+            /* (3) */                            // 放满 3 个了：用什么跳出循环？
+        }
+    }
+    println!("{first_three_loop:?}");            // [21, 27, 15]
+}
+```
+
+6. 第二步的提示：
+   - **(3)** 不给代码。先问 `first_three_loop` 里已经有几个了（`len()`，第 5 章讲过）。够 3 个，就用第 4 章讲过的那个词跳出循环。写成一个 `if`，样子照上面的 `if n % 2 == 1 { … }`。
+7. 运行 `cargo run`。应该只打印一行：`[21, 27, 15]`。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+第一步：
+
+```rust
+// Rust —— 同一条链，加上 take(3) 就只留前三个
+fn main() {
+    let nums = vec![4, 7, 2, 9, 5, 8, 11];
+    let tripled: Vec<i32> = nums.iter().filter(|n| *n % 2 == 1).map(|n| n * 3).collect();
+    println!("{tripled:?}");                      // [21, 27, 15, 33]
+    let first_three: Vec<i32> = nums.iter().filter(|n| *n % 2 == 1).map(|n| n * 3).take(3).collect();
+    println!("{first_three:?}");                  // [21, 27, 15]
+}
+```
+
+第二步：
+
+```rust
+fn main() {
+    let mut first_three_loop = Vec::new();       // 用循环收的前三个：先来一个空的 Vec
+    for n in [4, 7, 2, 9, 5, 8, 11] {            // 数组里的数一个一个交给 n，和 for n in nums 一样
+        if n % 2 == 1 {
+            first_three_loop.push(n * 3);        // 奇数：乘 3 以后放进去
+            if first_three_loop.len() == 3 {
+                break;
+            }
+        }
+    }
+    println!("{first_three_loop:?}");            // [21, 27, 15]
+}
+```
+
+上面两段 Rust 代码做的事：第一步，`take(3)` 只放行前三个。第四个开始，排在后面的 `take` 不要了，前面的 `map` 就不做，11 根本没轮到。第二步，循环里放满三个就 `break`，效果一样。
+
+**关键要点**：这一章里的迭代器链都能改写成循环。`filter` 是循环里的 `if`，`map` 是循环里的一句计算。`take(n)` 只放行 n 个，相当于循环里“收满 n 个就 `break`”。把循环改写成链的时候，末尾别忘了写消费方法。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：一个存钱罐闭包</strong>（点击展开）</summary>
+
+**挑战**：照着计数器那一节，写一个函数 `make_piggy_bank()`（造一个存钱罐）。它交出一个闭包。闭包收一个数，把它加到“到目前为止的总和”上，再交出新的总和。它像一个存钱罐：每投一次钱，告诉你里面一共有多少。没读过计数器那一节的，回去读一遍。或者跳过它，照下面的提示做。
+
+1. 还是在 `hello` 项目里。把 `src/main.rs` 的内容整个换成下面的骨架，保存。中文注释可以不打。
+   - 把三处 `/* ( ) */` 换成真正的代码。每处都很短，只有一个词。
+   - 第一行的后半截 `-> impl FnMut(i32) -> i32` 是返回类型。它的意思是：交出来的是一个闭包，收一个 `i32`，交出一个 `i32`。它是 `FnMut`，因为它会改自己记下的 `total`。
+
+```rust,ignore
+fn make_piggy_bank() -> impl FnMut(i32) -> i32 {
+    let mut total = 0;                    // total：到目前为止的总和
+    /* (1) */ |amount| {                  // amount：这一次投进来的钱
+        total += amount;
+        /* (2) */                         // 把新的总和交出去
+    }
+}
+
+fn main() {
+    let /* (3) */ mine = make_piggy_bank();   // mine：我的存钱罐
+    println!("{} {} {}", mine(5), mine(10), mine(100));   // 5 15 115
+}
+```
+
+2. 提示，分三处：
+   - **(1)** 想一想计数器那一节：闭包前面加的是哪个词？没读过那一节的，直接写 `move`。想知道为什么，回去读那一节。
+   - **(2)** 给代码。写 `total`。这是第 4 章讲过的“代码也能算出一个值”：花括号里最后一句不加分号，就是把它交出去。
+   - **(3)** 不给代码。想一想计数器那一节：`make_counter()` 交回来的东西，为什么写成 `let mut a`？这里也一样。
+3. 运行 `cargo run`。应该只打印一行：`5 15 115`。
+4. 再想一想。在 `main` 里加两行。`let mut yours = make_piggy_bank();` 加在 `let mut mine` 那一行的下面。`println!("{}", yours(100));` 加在最后。`yours`（你的存钱罐）会显示多少？是 100，还是接着 `mine` 的 115，显示 215？先猜，再试。
+5. 再把 `mine` 那一行里、`let` 后面的 `mut` 去掉，`yours` 那一行不动。运行一次。会看到哪个编号的报错？看完把 `mut` 加回去。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+fn make_piggy_bank() -> impl FnMut(i32) -> i32 {
+    let mut total = 0;                    // total：到目前为止的总和
+    move |amount| {                       // amount：这一次投进来的钱
+        total += amount;
+        total                             // 把新的总和交出去
+    }
+}
+
+fn main() {
+    let mut mine = make_piggy_bank();     // mine：我的存钱罐
+    println!("{} {} {}", mine(5), mine(10), mine(100));   // 5 15 115
+}
+```
+
+上面这段 Rust 代码做的事：闭包前面加了 `move`，`total` 归闭包自己所有。花括号里最后一句 `total` 把新的总和交出去。`main` 里写了 `mut`，存钱罐才能调用。
+
+第 4 步：`yours` 显示 100。每调用一次 `make_piggy_bank()`，都新造一个 `total`，从 0 算起。给它投 100，它就显示 100。它不会接着 `mine` 的 115 算成 215。两个存钱罐各记各的，互不干扰。第 5 步会看到 `E0596`，就是“常见错误”里的错误二。
+
+**关键要点**：会改自己记下的东西的闭包，是 `FnMut` 闭包。返回它时，返回类型要写 `FnMut`。调用它的人手里的变量也要写 `mut`。闭包前面少不了 `move`。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：传送带在哪儿停下</strong>（点击展开）</summary>
+
+**挑战**：这一题不用写代码。先猜，再运行，看屏幕和你猜的一样不一样。
+
+1. 还是在 `hello` 项目里。把 `src/main.rs` 的内容整个换成下面这样，保存。第一行中文注释可以不打，不打的话下面说的行号各减 1。
+
+```rust
+// Rust —— 猜一猜：working on 会打印几行？
+fn main() {
+    let nums = vec![1, 2, 3, 4, 5];
+    let result: Vec<i32> = nums.iter()               // result：收下来的结果
+        .map(|x| { println!("working on {x}"); x * 2 })
+        .take(2)
+        .collect();
+    println!("{result:?}");              // [2, 4]
+}
+```
+
+2. 猜之前先记住一件事：链上排在后面的站，向前面的站要东西。要一个，前面的站才做一个。排在后面的站不要了，前面的站就不做。前面的“用最简单的话再说一遍”那一节讲过。
+3. 先别运行，猜一猜：`working on` 会打印几行？是五行，还是两行？
+4. 运行 `cargo run`。程序自己打印三行，cargo 的 `Compiling` 那几行不算。三行是：`working on 1`、`working on 2`、`[2, 4]`。
+5. 再想一想：把第 6 行的 `take(2)` 改成 `take(10)`，`working on` 会打印几行？先猜，再试。试完改回 `take(2)`。
+6. 想一想为什么：`map` 站在 `take` 的前面。为什么 3、4、5 没有被加工？
+
+<details>
+<summary>🔑 参考答案</summary>
+
+只打印两行 `working on`。`take(2)` 只放行两个。第三个一开始，排在后面的 `take` 就不要了，不再向前面的 `map` 要。它直接对来收东西的 `collect` 说“没有了”。前面的 `map` 就不做。所以 3、4、5 根本没被加工，不是先加工再扔掉。改成 `take(10)`，五个数全部加工，打印五行 `working on`，最后是 `[2, 4, 6, 8, 10]`。传送带上只有五个，要十个也只能给五个。
+
+**关键要点**：传送带只在有人收东西时才开。链上排在后面的站说“够了”，前面的站就不干活。先画图纸的好处就在这里：用不上的活，真的不用干。
 
 </details>
 </details>
