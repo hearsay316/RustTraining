@@ -29,7 +29,10 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 16 个版本的流程图要连 mermaid.ink 在线渲染，平时十几分钟就打完包；
+    # 2026-12-30 那个服务每张图要等 60–95 秒，整个打包超过了 60 分钟，被自动取消，没发出新版本。
+    # 上限放到 150 分钟：慢一点也能发出来。
+    timeout-minutes: 150
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
