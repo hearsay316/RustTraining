@@ -203,11 +203,11 @@ fn main() {
 
 ```text
 error[E0597]: `short` does not live long enough
-10 |         result = longer(long.as_str(), short.as_str());
+11 |         result = longer(long.as_str(), short.as_str());
    |                                        ^^^^^ borrowed value does not live long enough
-11 |     }
+12 |     }
    |     - `short` dropped here while still borrowed
-12 |     println!("{result}");
+13 |     println!("{result}");
    |                ------ borrow later used here
 ```
 
@@ -546,7 +546,7 @@ error[E0597]: `x` does not live long enough
   - 第 7 行下面的 `-` 指着右花括号。后面写着 `dropped here`，意思是“`x` 在这里被丢弃”。再后面 `while still borrowed` 是“可它还被借着”。
   - 第 8 行下面的 `-` 指着 `r`，后面写着 `borrow later used here`。意思是“这次借用，后面到这里还在用”。
 
-为什么错：`x` 在花括号里面声明，到第 7 行的右花括号就被丢弃了。`r` 是在花括号外面声明的，第 8 行还在用。`r` 借的是 `x`。东西没了，指路牌还在用。前面“读懂标记”那一节的 `short`，报的也是这个错。那段报错里的行号，是没打第一行注释时数出来的。
+为什么错：`x` 在花括号里面声明，到第 7 行的右花括号就被丢弃了。`r` 是在花括号外面声明的，第 8 行还在用。`r` 借的是 `x`。东西没了，指路牌还在用。前面“读懂标记”那一节的 `short`，报的也是这个错。
 
 怎样改：让主人活得更久。把 `x` 挪到和 `r` 一样的范围里：
 
