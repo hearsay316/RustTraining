@@ -113,6 +113,84 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ***
 
+## 进阶：测试到底在干什么
+
+前面两节讲了怎样写一个测试、怎样运行它。这一节用最简单的话，把“测试到底在干什么”说清楚。
+
+### 一个测试，就是一句“我声称……”
+
+回头看这一章开头的测试 `adds_two_numbers`。把它翻译成人话，是一句声称：
+
+**我声称：`add(2, 3)` 算出来是 5。**
+
+函数体里的 `assert_eq!(add(2, 3), 5);` 就是在检查这句话。`assert_eq!` 是一个宏，意思是“我断定这两个东西相等”。它做的事只有两种：
+
+- 两边相等：它什么都不做，程序接着往下走。
+- 两边不相等：它就 panic。第 9 章讲过，panic 是打印一句话，然后停下来。
+
+所以一个测试函数只有两种结局：
+
+- **通过**：从头到尾走完，中间没有 panic。
+- **失败**：中途 panic 了，停在这一行。
+
+报告里，“通过”写成 `ok`，“失败”写成 `FAILED`。这一章开头那段 JavaScript 里的 `expect(add(2, 3)).toBe(5)`，说的也是一句“我声称……”。
+
+### `cargo test` 做的事
+
+它把文件里每一个带 `#[test]` 的函数都调用一遍，一个也不落。有的测试是同时跑的，前面“运行测试”那一节说过。`adds_two_numbers` 跑完了，没有 panic，记一笔 `ok`。`adds_many_pairs` 也跑完了，也没有 panic，再记一笔 `ok`。最后把报告打印出来。这就是前面“运行测试”那一节看到的那几行。`main` 不调用测试函数，`cargo run` 也不跑测试。跑测试的只有 `cargo test`。
+
+这一节往下把 `cargo test` 打印出来的那几行叫“报告”。报告是屏幕上的字。下面比方里的“检查清单”是另一样东西：一个清单就是一个测试。
+
+还是用这一章开头的比方。零件是函数 `add`。一张检查清单是一个测试。清单上每一条“必须是……”是一条断言。质检员是 `cargo test`，他拿着清单一条一条对。全对上，这个零件盖“合格”，就是 `ok`。有一条对不上，就是 `FAILED`，零件退回去重做。
+
+> **📖 名词解释**（这一节的词）
+> - **通过（pass）**：测试函数从头跑到尾，没有 panic。报告里写 `ok`。
+> - **失败（fail）**：测试函数中途 panic 了。报告里写 `FAILED`。
+> - **报告**：`cargo test` 打印出来的那几行。最后一行是总结，以 `test result:` 开头，写着几个通过、几个失败。
+
+### 为什么要写测试：改了代码，马上知道有没有改坏
+
+程序会一直改。今天你给 `add` 加一个功能，明天别人把它拿去改一改。改完以后，怎样知道它还和原来一样好用？没有测试，只能运行程序，用眼睛看打印出来的数对不对。有测试，只要运行一次 `cargo test`。哪一条对不上，报告里就写着哪个测试 `FAILED`。
+
+亲眼看一次。在 `hello` 项目里做：
+
+1. 看一眼终端的提示符。提示符是终端最后那一行以 `PS` 开头的内容，意思是“现在可以输入了”。它的最后要是 `hello`，不是的话先 `cd hello`。
+2. 切英文输入法。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。把 `src/main.rs` 换成这一章开头那段带两个测试的 Rust 代码。中文注释可以不打。
+3. 运行 `cargo test`。两个测试都是 `ok`。
+4. 假装有人手一滑，把函数里的 `a + b` 改成了 `a - b`。只改这一处：
+
+```rust
+// Rust —— ⚠️ add 被改坏了：加号写成了减号
+fn add(a: i32, b: i32) -> i32 {
+    a - b
+}
+```
+
+5. 再运行 `cargo test`。开头是这三行：
+
+```text
+running 2 tests
+test tests::adds_many_pairs ... FAILED
+test tests::adds_two_numbers ... FAILED
+```
+
+这两行的先后每次可能不一样，前面“运行测试”那一节说过。这三行后面还有一大段，每个失败的测试各占一段，写着它在哪一行停下、两边各是多少。那一段这里没画出来，怎么读在这一章后面“进阶：这一章常见的三个错误”的错误一。最后是总结那一行：`test result: FAILED. 0 passed; 2 failed; …`，后面省略了一截。`passed` 是“通过”，`failed` 是“失败”。两个测试都帮你把错抓出来了。
+
+6. 把 `a - b` 改回 `a + b`，再运行一次。又是两行 `ok`。
+7. 试完把 `src/main.rs` 改回原来的样子：
+
+```rust
+fn main() {
+    println!("Hello, world!");
+}
+```
+
+这是第 2 章 `cargo new` 刚建好 `hello` 时的样子。
+
+一句话：**测试写好一次，以后每次改完代码，都让质检员再查一遍。**
+
+***
+
 ## 测试放在哪里
 
 > **📖 名词解释**（这一节用到的词）
@@ -144,6 +222,186 @@ shop/
 图里箭头后面的英文说的是：`lib.rs` 放代码本身，最底下有一个 `#[cfg(test)] mod tests`；`main.rs` 放程序，程序使用这个库；`api.rs` 放集成测试，它们有自己的文件。
 
 `cargo test` 会为库的单元测试打印一段 `running … tests`，为程序的单元测试再打印一段，为 `tests/` 里的每个文件各打印一段，最后一段是**文档测试**：库的 `///` 注释里的代码块也会被编译并运行，所以你写在文档里的示例不会悄悄失效。
+
+***
+
+## 进阶：这一章常见的三个错误
+
+这一章的三个错，几乎人人都会遇到一次。第一个编译能过，测试失败。第二个编译不过。第三个最隐蔽：编译能过，`cargo test` 的总结也写着 `ok`，可你的测试一个都没跑。
+
+下面三段都是写错的代码，看它错在哪就行。想亲眼看报错，就把它换进 `hello` 项目的 `src/main.rs`，运行一次，看完换回下一段。第一行中文注释可以不打，不打的话报错里的行号各减 1。三段都带一个 `main`，只打印一个数，或者什么都不做。它和测试没关系。带上它，这一段才是一个完整的程序。
+
+### 错误一：`assert_eq!` 两边不相等，怎么读屏幕上那段话
+
+测试失败时，`cargo test` 打印的东西不少，不用全读。下面这段代码编译没问题，测试却通不过。为了省地方，`add` 写在了一行里：
+
+```rust
+// Rust —— ❌ 测试失败：add 算出 5，期望却写成了 6
+fn add(a: i32, b: i32) -> i32 { a + b }
+fn main() { println!("{}", add(2, 3)); }   // 5
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adds_two_numbers() {
+        assert_eq!(add(2, 3), 6);
+    }
+}
+```
+
+`add` 没有错，错在第 10 行的 `6`。运行 `cargo test`，中间有这么一段：
+
+```text
+thread 'tests::adds_two_numbers' (…) panicked at src/main.rs:10:9:
+assertion `left == right` failed
+  left: 5
+ right: 6
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+
+按三处来看，还是结论、地点、箭头这三处。这段话里地点排在结论前面。下面说的“第一行”“第二行”，说的是书里引的这段话，从 `thread` 那一行数起：
+
+- **结论**（第二行）：`assertion` 是“断言”，`failed` 是“没成立”。整句的意思是“左边等于右边”这条断言没成立。
+- **地点**（第一行）：`panicked at` 的意思是“在哪里崩溃了”。后面是文件、第几行、第几个字符。代码第 10 行正是 `assert_eq!` 那一行。`tests::adds_two_numbers` 是这个测试的完整名字：模块名 `tests`，两个冒号，函数名。括号里的数字是线程的编号，每次运行都不一样，书上用 `…` 代替，不用管。
+- **两边的值**（接下去两行）：它们相当于编译器报错里的箭头，指出对不上的东西。顺序和 `assert_eq!` 括号里一样。`left: 5` 是括号里第一个值 `add(2, 3)`，代码实际算出来的。`right: 6` 是第二个值，你写上去的期望。两行前面的空格差一个，是为了让冒号对齐，没有别的意思。
+
+再问两个问题：
+
+- **为什么错**：`add(2, 3)` 算出 5，期望却写了 6，两边不相等。读的办法是先看 `right` 是不是你想要的数。是，就是代码算错了，像前面“进阶：测试到底在干什么”里 `a - b` 那样。不是，就是期望写错了，像这里。
+- **怎么改**：哪一边错就改哪一边。这里是期望写错了，把第 10 行的 `6` 改成 `5`。报告只告诉你两边不相等，不会告诉你哪一边错。
+
+最后那行 `note:` 是一句附带的提示。`backtrace` 是“出错经过”。它说：想看更详细的出错经过，可以照它说的去设置一个环境变量。环境变量是操作系统替每个程序保管的一张“名字 = 值”的便条表，第 2 章讲过。现在不用管。这段的后面还列着失败测试的名字和总结那一行。最末 cargo 还会补一行 `error: test failed, to rerun pass …`，意思是“测试失败了”。说的是同一件事，不是新的错。
+
+断言后面跟了一句消息的话，结论那一行的冒号后面就是那句话。前面 `adds_many_pairs` 里的断言带了消息 `add({a}, {b}) should be {sum}`，`should be` 是“应该是”。`add` 被改坏时，那一行末尾多出 `: add(10, 32) should be 42`。一眼就知道是表里哪一行出的事。
+
+### 错误二：测试里用了 `?`，返回类型却没写成 `Result`
+
+第 9 章讲过 `?`。它碰到 `Err`，就把这个 `Err` 交给“函数要交回去的那个 `Result`”。所以用它，函数的返回类型就得是 `Result`。测试函数也一样。下面这段编译不过。看它错在哪：
+
+```rust,ignore
+// Rust —— ❌ 这段代码编译不过：测试里用了 ?，返回类型却没写成 Result
+fn main() {}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn parses_a_number() {
+        let n: i32 = "42".parse()?;      // ❌ 用了 ?
+        assert_eq!(n, 42);
+    }
+}
+```
+
+`parses_a_number` 是“解析一个数”，`parse` 是“解析”，`n` 是“数字”。`parse()` 第 2 章讲过，把文字变成数字，变不成就交回 `Err`。这段没有 `use super::*;`，因为外面没有要用到的东西。运行 `cargo test`，还没到运行那一步，编译就失败了。报错很长，只留最重要的几行：
+
+```text
+error[E0277]: the `?` operator can only be used in a function that returns `Result` or `Option` (or another type that implements `FromResidual`)
+  --> src/main.rs:7:34
+   |
+ 6 |     fn parses_a_number() {
+   |     -------------------- this function should return `Result` or `Option` to accept `?`
+ 7 |         let n: i32 = "42".parse()?;
+   |                                  ^ cannot use the `?` operator in a function that returns `()`
+```
+
+按三处来看：
+
+- **结论**（第一行）：`?` 运算符只能用在返回 `Result` 或者 `Option` 的函数里。`operator` 是“运算符”。括号里那一长串先不用管。编号 `E0277` 第 9 章见过，就是这条报错的编号。
+- **地点**（第二行）：`src/main.rs:7:34`，代码第 7 行、第 34 个字符。正是那个 `?`。
+- **箭头**：有两种记号。
+  - 代码第 7 行下面的 `^` 指着 `?`。旁边那句 `returns ()` 里，`()` 是“没有值”，第 4 章讲过。意思是“不能在一个什么都不交回去的函数里用 `?`”。
+  - 代码第 6 行下面的一排 `-` 指着函数名那一行。旁边那句是说“这个函数应该返回 `Result` 或 `Option`，才能接受 `?`”。
+
+这段引文里，`-->` 和竖线 `|` 前面的空格，比错误三那段多一个。这不是抄错了。编译器排版时，看引文里最大的行号是几位数。错误三那段最大是 9。这里因为 `help` 里提到了第 10 行，就整体往右挪一格。你不抄第一行注释的话，行号各减 1，空格也少一个。
+
+再问两个问题：
+
+- **为什么错**：`?` 碰到 `Err` 要把它交出去。`parses_a_number` 的名字后面没有 `-> Result<…>`，它什么都不交回去。`Err` 没地方去。
+- **怎么改**：给测试函数写上返回类型，末尾再补一行 `Ok(())`。错误类型是 `ParseIntError`，就是 `parse()` 失败时交回的那种，第 9 章讲过。它放在 `std::num` 里面。改完是这样：
+
+```rust
+// Rust —— ✅ 返回类型写成 Result，? 就有地方交 Err 了
+fn main() {}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn parses_a_number() -> Result<(), std::num::ParseIntError> {
+        let n: i32 = "42".parse()?;      // 现在能用 ? 了
+        assert_eq!(n, 42);
+        Ok(())                           // 成功：交回 Ok，里面没有值
+    }
+}
+```
+
+上面这段 Rust 代码做的事：第 6 行，测试函数现在交回一个 `Result<(), ParseIntError>`。`?` 碰到 `Err`，就把它交给这个返回值。第 9 行的 `Ok(())` 是“成功了，没有值要交”。第 9 章让 `main` 交回 `Result` 时，末尾也补过同样的一行。运行 `cargo test`，报告是 `test tests::parses_a_number ... ok`。
+
+编译器其实也给了改法。上面引的报错后面还有一小段以 `help:` 开头的建议，只留带 `~` 的两行，其余省略了：
+
+```text
+help: consider adding return type
+ 6 ~     fn parses_a_number() -> Result<(), Box<dyn std::error::Error>> {
+ …
+ 9 ~         Ok(())
+```
+
+`help` 是“帮助”，`consider adding return type` 是“考虑加上返回类型”。`~` 记号标着编译器建议改动的行。第一个 `~` 在第 6 行：给函数名后面补上返回类型。第二个 `~` 在第 9 行：新增一行 `Ok(())`。屏幕上第 10 行的 `}` 前面也有一个 `~`，那一行其实没变，不用管。
+
+第一个 `~` 那一行的返回类型写的是 `Box<dyn std::error::Error>`。第 9 章写的是简写 `Box<dyn Error>`，前面用 `use std::error::Error;` 请进过 `Error`。两个是同一样东西：一个什么错误都装得下的信封。两种写法都行。这里错误只有一种，写 `ParseIntError` 更直接。
+
+改完以后，`?` 碰到 `Err` 会怎样？把第 7 行的 `"42"` 改成 `"four"`，再运行 `cargo test`。`four` 变不成数字，`?` 就碰到 `Err` 了。这个测试算失败。报告里它是 `FAILED`，中间打印一行 `Error: ParseIntError { kind: InvalidDigit }`。`kind` 是“种类”，`InvalidDigit` 是“无效数字”，第 9 章见过。这行和第 9 章 `unwrap()` 崩溃时打印的是同一样东西。看完把 `"four"` 改回 `"42"`。
+
+### 错误三：测试写了，却一个也没跑
+
+这个错编译过得去，`cargo test` 的总结也写着 `ok`。可你的测试一个都没跑。编译器其实给了一条提醒，就是下面这段警告。它混在好几行英文里，很容易看漏。下面这段的 `adds_two_numbers` 上面，忘了写 `#[test]`：
+
+```rust
+// Rust —— ⚠️ 测试函数上面忘了写 #[test]
+fn add(a: i32, b: i32) -> i32 {
+    a + b
+}
+fn main() { println!("{}", add(2, 3)); }   // 5
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn adds_two_numbers() {         // ❌ 少了 #[test]：它只是一个普通函数
+        assert_eq!(add(2, 3), 5);
+    }
+}
+```
+
+运行 `cargo test`，开头先多出一段以 `warning:` 开头的话。`warning` 是“警告”。它是提醒，不是报错，编译照样过得去：
+
+```text
+warning: function `adds_two_numbers` is never used
+ --> src/main.rs:9:8
+  |
+9 |     fn adds_two_numbers() {
+  |        ^^^^^^^^^^^^^^^^
+```
+
+再往下，报告是这样的：
+
+```text
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+按三处来看，说的是那段警告：
+
+- **结论**（第一行）：`never used` 是“从来没人用过”。没有人调用过这个函数。
+- **地点**（第二行）：`src/main.rs:9:8`，代码第 9 行、第 8 个字符。正是函数名 `adds_two_numbers` 的开头。
+- **箭头**：一排 `^` 指着函数名。
+
+再问两个问题：
+
+- **为什么错**：决定一个函数是不是测试的，只有 `#[test]` 这一行。少了它，`adds_two_numbers` 就是一个普通函数。测试运行器不知道它是一个测试，`main` 也不调用它。所以谁都没用过它，一个测试也没跑。更要小心的是总结那一行还写着 `ok`。粗粗一看，以为全通过了。所以看报告先数一数：`running` 后面的数，和你写的测试个数对得上吗？总结那一行后面的 `ignored`、`measured`、`filtered out` 现在不用管，都是 0。
+- **怎么改**：在它上面补一行 `#[test]`。只要你没改文件，每次运行 `cargo test` 都会再打一遍那条警告。改完运行，报告是 `running 1 test` 和 `test tests::adds_two_numbers ... ok`，警告也没了。
+
+再说两件和位置有关的事，省得你犯嘀咕：
+
+- 测试函数写在 `#[cfg(test)] mod tests { }` 的里面还是外面，不要紧。只要 `#[test]` 在，`cargo test` 都找得到它。写在外面的，报告里名字前面没有 `tests::`。
+- `#[test]` 要紧紧贴在函数的上面一行。写进函数里面，或者写在函数后面，编译器会直接报错，不会悄悄漏掉。
 
 ***
 
@@ -198,6 +456,140 @@ fn main() {}    // 在真正的程序里，greet 是从这里被调用的
 上面这段 Rust 代码做的事：`greet` 收到一个名字。名字是空的（`name.is_empty()`），它就 `panic!`，喊出 `name must not be empty`（名字不能为空）；否则用 `format!("Hello, {}!", name)` 拼出一句问候并返回。测试 `refuses_an_empty_name` 顶着两个属性：`#[test]` 和 `#[should_panic(expected = "name must not be empty")]`。它只做一件事：用空字符串调用 `greet("")`。函数 panic 了，而且消息里含有那句英文，所以这个测试通过。
 
 `expected = "…"` 要求 panic 的消息里包含这段文字；不写它的话，任何 panic 都能让测试通过。`#[allow(dead_code)]` 只是关掉一条警告：测试会调用 `greet`，`main` 却不会，所以单独运行 `cargo build` 时，编译器会报告“这个函数从未使用”。要像 `test.skip(…)` 那样让一个测试暂时不运行，就在它上面加上 `#[ignore]`：测试照常编译，但不运行。
+
+***
+
+## 进阶：给返回 `Result` 的函数写测试
+
+上一节用 `#[should_panic]` 测了 `greet`：空名字一进去，它就 panic，测试才算通过。那种写法没有错，它教的是“函数会 panic 的时候怎么测”。这一节说另一件事。第 9 章定过一条规矩：预料之中的失败，交回 `Result`；bug 才 panic。用户把名字留空，是预料之中的事。按这条规矩，`greet` 更该交回 `Result`，而不是 panic。
+
+函数换了做法，测试也跟着换：不用 `#[should_panic]`，直接检查它交回来的 `Result`。两种测试各自用在不同场合，本节最后有一张表。下面换一个更小的函数来看。它交回一个单词的第一个字母。
+
+先看 JavaScript 的写法：
+
+```js
+// JavaScript —— 可以预见的失败：交回一个带 error 的对象，测试直接检查它
+function firstLetter(word) {
+  if (word === "") {
+    return { error: "word must not be empty" };
+  }
+  return { value: word[0] };
+}
+
+test("rejects an empty word", () => {
+  expect(firstLetter("")).toEqual({ error: "word must not be empty" });
+});
+```
+
+上面这段 JavaScript 代码做的事：`firstLetter` 是“第一个字母”，`word` 是“单词”。`word === ""` 是判断单词是不是空的。`===` 是 JavaScript 里严格地“相等”，相当于 Rust 的 `==`。是空的，函数不抛异常，而是交回一个对象 `{ error: "…" }`。`error` 是“错误”，里面装着一句说明。`word must not be empty` 的意思是“单词不能为空”。不是空的，交回 `{ value: word[0] }`。`value` 是“值”，`word[0]` 是单词的第一个字母。测试只有一条断言。`toEqual` 是“逐项相等”：交回来的对象必须正好是 `{ error: "word must not be empty" }`。
+
+Rust 里，这个“要么带着值、要么带着错误”的东西就是 `Result`。第 9 章讲过：
+
+```rust
+// Rust —— 可以预见的失败交回 Result
+fn first_letter(word: &str) -> Result<char, String> {
+    match word.chars().nth(0) {
+        Some(letter) => Ok(letter),
+        None => Err(String::from("word must not be empty")),
+    }
+}
+
+fn main() {
+    println!("{:?}", first_letter("rust"));   // Ok('r')
+    println!("{:?}", first_letter(""));       // Err("word must not be empty")
+}
+```
+
+上面这段 Rust 代码做的事：`chars().nth(0)` 是“从头数到第 0 个字符”，第 3 章讲过。它交回一个 `Option<char>`：有第一个字母就是 `Some(字母)`，没有就是 `None`。`match` 分两支。有，交回 `Ok(letter)`，`letter` 是“字母”。没有，交回 `Err(一句说明)`。`Result<char, String>` 的意思是：成功时装一个 `char`，失败时装一句 `String`。`main` 把两种结果各打印一次。`Ok('r')` 是“成功，里面是字母 r”。`'r'` 用单引号，是一个 `char`，第 3 章讲过。
+
+现在写测试。`Result` 是一个普通的值，所以能直接放进 `assert_eq!`。在 `hello` 项目里做。先把前面那段（函数和 `main`）换进 `hello` 的 `src/main.rs`。再把下面这段接在 `main` 的后面。为了省地方，测试中间没空行，你想空一行也行：
+
+```rust,ignore
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn finds_the_first_letter() {
+        assert_eq!(first_letter("rust"), Ok('r'));
+    }
+    #[test]
+    fn rejects_an_empty_word() {
+        assert_eq!(first_letter(""), Err(String::from("word must not be empty")));
+    }
+}
+```
+
+两个测试各是一句声称。`finds_the_first_letter` 是“找到第一个字母”，`rejects_an_empty_word` 是“拒绝空单词”。第一句：“我声称 `first_letter("rust")` 交回来的是 `Ok('r')`。”第二句：“我声称空单词交回来的，是一个装着这句话的 `Err`。”运行 `cargo test`：
+
+```text
+running 2 tests
+test tests::finds_the_first_letter ... ok
+test tests::rejects_an_empty_word ... ok
+```
+
+哪一句不成立，报告里 `left` 是函数实际交回来的，`right` 是你写的期望。读法和这一章前面错误一的一样。
+
+那什么时候才用 `#[should_panic]`？只用来测“程序出了毛病，必须崩溃”。比如规定“折扣只能是 0 到 100”，调用的人却传了 120。这不是用户会碰到的失败，是代码写错了。
+
+这时在函数开头写一句 `assert!(rate <= 100, "rate must be between 0 and 100")`。`rate` 是“折扣”。`assert!` 你一直在测试里写。写在普通的函数里它也一样管用：条件不成立就 panic，并且带上你写的那句话。
+
+测这样的函数，就用带 `expected` 的 `#[should_panic]`。练习一就是这样做的。两种场合的区别：
+
+| | 预料之中的失败，比如名字留空 | 程序出了毛病，比如折扣传了 120 |
+|---|---|---|
+| 函数怎么办 | 交回 `Result` | 用 `assert!`，让它 panic |
+| 测试怎么写 | 用 `assert_eq!` 检查 `Err` 里装的是什么 | 用 `#[should_panic(expected = "…")]` |
+
+JavaScript 没有这条分界线。用户输入错了和程序员写错了都用 `throw`，所以 Jest 的 `toThrow` 两种都管。Rust 把它们分成了两种测试。
+
+***
+
+## 进阶（选读）：测试可能“因为错的原因”通过
+
+读不懂可以先跳过。
+
+`#[should_panic]` 不写 `expected`，任何 panic 都算通过。于是测试可能“因为错误的原因”通过。
+
+下面这个函数和前面那一节的名字一样，也叫 `first_letter`，做法不一样。它交回的是 `char`，不是 `Result`。取不到字母，它不交回 `Err`，而是崩溃。作者的意思是：空单词必须拒绝，拒绝的办法就是崩溃。所以函数开头本该写一句 `assert!(word != "", "word must not be empty")`。`word != ""` 是“单词不是空的”。可是作者忘了写。碰巧的是，空单词一样会让它崩溃，因为一个字母都取不到，`unwrap()` 就 panic 了：
+
+```rust
+// Rust —— 这个测试会通过，但通过的原因是错的
+fn first_letter(word: &str) -> char { word.chars().nth(0).unwrap() }   // 空单词时取不到字母，unwrap 就 panic
+fn main() { println!("{}", first_letter("rust")); }   // r
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[should_panic]             // 没写 expected：任何 panic 都算通过
+    fn empty_word_is_rejected() {
+        first_letter("");
+    }
+}
+```
+
+上面这段 Rust 代码做的事：第 2 行的 `first_letter` 写在了一行里。它取出第一个字母交回去，交回去的类型是 `char`。`unwrap()` 第 6 章讲过：取得到就把值交给你，取不到就 panic。`empty_word_is_rejected` 是“空单词被拒绝”。`cargo test` 的报告是 `test tests::empty_word_is_rejected - should panic ... ok`。`- should panic` 是给这种测试做的记号。运行 `cargo test -- --nocapture` 再看一次，才看得到它为什么 panic：
+
+```text
+thread 'tests::empty_word_is_rejected' (…) panicked at src/main.rs:2:59:
+called `Option::unwrap()` on a `None` value
+```
+
+第二行的意思是“对一个 `None` 用了 `unwrap()`”。真实的原因是“取不到东西，`unwrap()` 就崩溃了”。消息里一个字也没提到“空单词”。作者想要的原因是“单词是空的，所以拒绝”。可这个测试分不清这两种原因。它只听见“崩溃了”，就盖了合格章。以后要是有人把这个函数改好，让它遇到空单词时不再崩溃，这个测试反而会失败。而在改好之前，它一直在替一个有 bug 的函数作证。
+
+还有两种失败也要认得。它们都是带 `expected` 的 `#[should_panic]` 测试才会碰到的：
+
+- 函数该崩溃却没崩溃。报告里写着 `note: test did not panic as expected`，意思是“测试没有像期望的那样崩溃”。
+- 崩溃了，可 `expected` 里那段文字和消息对不上，哪怕只差一个字母。报告里是下面三行：
+
+```text
+note: panic did not contain expected string
+      panic message: "name must not be blank"
+ expected substring: "name must not be empty"
+```
+
+`panic did not contain expected string` 是“崩溃的消息里没有那段期望的文字”。`panic message:` 后面是实际的消息。`expected substring:` 后面是你写的那段。一眼就能看出差在哪里：一个是 `blank`，一个是 `empty`。这两个词都是“空的”。
+
+所以 `expected` 一定要写。更稳妥的做法是前面那一节说的：能预见的失败交回 `Result`，根本不用 `#[should_panic]`。
 
 ***
 
@@ -305,5 +697,153 @@ fn main() {}    // 在真正的程序里，main 也是 async 的，由它调用 
 项目更大以后：`rstest` 这样的 crate 能让你重新做到“表里一行就是一个测试”；`proptest` 做的是性质测试，和 JavaScript 的 fast-check 一样——用随机的输入去试；发现了会失败的输入，就把它缩小到仍然会失败的最小的那一个。
 
 > 📌 **另请参阅：** [第 12.1 章 — 宏入门](ch12-1-macros-primer.md) 讲属性和 `#[cfg(test)]`；[第 10 章 — trait 和泛型](ch10-traits-and-generics.md) 更深入地讲 `dyn Trait`；[第 16.2 章 — Rust 工具生态](ch16-2-rust-tooling-ecosystem.md) 对比了这些工具。
+
+***
+
+## 进阶：两道练习
+
+下面是练习一和练习二，用的都是这一章讲过的东西。两道题各建一个新项目。
+
+<details>
+<summary><strong>🏋️ 练习一：给一个函数补上测试</strong>（点击展开）</summary>
+
+**挑战**：下面这个函数按百分比打折。它能用，可是还没有一个测试。把它抄进一个新项目，补上两个测试。最后再加一个用表的测试。
+
+1. 看一眼终端的提示符。它的最后要是某个项目的名字，比如 `hello`，先输入 `cd ..`，回到上一级文件夹。然后用 `cargo new discount` 创建项目，再 `cd discount` 进入它。下面的命令都在这个窗口里运行。
+2. 抄代码之前，把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。
+3. 把 `src/main.rs` 换成下面三段接起来的样子，段和段中间空一行。第一段是现成的。第二段、第三段是骨架，把两处 `/* (1) */` 这样的空位换成真正的代码。`/*  */` 平时是注释的写法，这里当成留给你的空位。把 `/*`、`*/` 连同里面的字整个删掉，把代码写在那里。中文注释可以不打。
+
+```rust
+// Rust —— 第一段：题目给定，不用改
+fn discounted(price: u32, rate: u32) -> u32 {
+    assert!(rate <= 100, "rate must be between 0 and 100");   // 折扣超过 100：让它崩溃
+    price * (100 - rate) / 100
+}
+
+fn main() {
+    println!("{}", discounted(200, 25));   // 150
+}
+```
+
+先认识几样东西，一样一条：
+
+- `discounted` 是“打折”，`price` 是“原价”。
+- `rate` 是“减掉的百分比”，写成 0 到 100 的数。平时说“打 25 折”是付原价的 25%。这里的 `rate` 不是那个意思。`rate` 是 25，就是每 100 元减 25 元。所以 200 元减掉 50 元，付 150 元。下面把这个 `rate` 叫“折扣”，记住它是减掉的那一部分。
+- `u32` 是“只能装 0 和正数的整数”，第 3 章讲过。
+- 第 4 行的 `price * (100 - rate) / 100`，是“原价乘以 100 减折扣，再除以 100”。`*` 是乘，`/` 是除。整数除法会把零头直接砍掉，第 3 章讲过。
+- `rate must be between 0 and 100` 的意思是“折扣必须在 0 到 100 之间”。
+- 第 3 行的 `assert!` 是前面“进阶：给返回 `Result` 的函数写测试”那一节说的那种用法。折扣超过 100 是调用的人写错了，让它崩溃。
+
+```rust,ignore
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn applies_the_discount() {
+        /* (1) */        // discounted(200, 25) 的结果必须是 150
+    }
+```
+
+第二段开了一个 `tests` 模块。`applies_the_discount` 是“打出折扣”。模块的花括号还没关，第三段接着它。第三段的 `refuses_a_rate_above_100` 是“拒绝超过 100 的折扣”，它顶上的 `#[should_panic(expected = "…")]` 已经写好了。最后的 `}` 把模块关上。
+
+```rust,ignore
+    #[test]
+    #[should_panic(expected = "rate must be between 0 and 100")]
+    fn refuses_a_rate_above_100() {
+        /* (2) */        // 调用 discounted(200, 120)：它必须崩溃
+    }
+}
+```
+
+4. 提示，分两处：
+   - **(1)** 写 `assert_eq!(discounted(200, 25), 150);`。和这一章开头的 `assert_eq!(add(2, 3), 5);` 是同一个样子。
+   - **(2)** 想想这一章前面 `refuses_an_empty_name` 那个测试。它只做一件事：调用一次函数，不写 `assert_eq!`。这里照着做，调用一次 `discounted(200, 120)`。这一行自己写，写完再对照参考答案。
+5. 运行 `cargo run`，应该打印 `150`。再运行 `cargo test`，两个测试都是 `ok`。第二个测试那一行多一个记号：`test tests::refuses_a_rate_above_100 - should panic ... ok`。
+6. 再想一想：把第一段第 3 行的 `rate <= 100` 改成 `rate <= 1000`，运行 `cargo test`。哪个测试 `FAILED`？报告里有一行 `note: panic did not contain expected string`。它下面以 `panic message:` 开头的那一行写的是什么？看完改回来。
+7. 再进一步：像这一章开头的 `adds_many_pairs` 那样，再加一个测试 `many_cases`。别忘了它顶上的 `#[test]`，刚在错误三学过。用一张表和一个 `for` 循环，一次检查三行数据。每行三个数依次是原价、折扣、折后价。自己编表之前，先选能整除的数，比如原价是 100 的倍数。除不尽的话，零头被砍掉，结果和你口算的对不上。断言后面跟一句消息，失败时打印出这一行的原价和折扣。写在模块里面、第一个测试的后面。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+(1) 那一行填 `assert_eq!(discounted(200, 25), 150);`。(2) 那一行填 `discounted(200, 120);`。
+
+第 6 步：`refuses_a_rate_above_100` 失败了。第 3 行那句 `assert!` 虽然坏了，`1000` 以内它都放行，函数还是崩溃了。`100 - 120` 是负数，`u32` 装不下。一个数超出了类型能装的范围，这叫溢出，第 3 章讲过。平时 `cargo run`、`cargo test` 做出来的是调试构建，第 3 章讲过，调试构建里溢出会让程序停下来。可崩溃的消息换成了 `attempt to subtract with overflow`。`attempt` 是“尝试”，`subtract` 是“减”。`expected` 发现消息对不上，测试就失败了。这正是“进阶（选读）”那一节讲的道理。
+
+第 7 步的 `many_cases` 是这样，放在 `applies_the_discount` 的后面。加上它，`cargo test` 报告 `running 3 tests`，三个都 `ok`：
+
+```rust,ignore
+    #[test]
+    fn many_cases() {
+        for (price, rate, result) in [(200, 0, 200), (100, 50, 50), (300, 10, 270)] {
+            assert_eq!(discounted(price, rate), result, "price {price}, rate {rate}");
+        }
+    }
+```
+
+**关键要点**：`#[should_panic]` 一定要写 `expected`。函数因为别的原因崩溃时，测试才会报失败。一张表加一个 `for` 循环，能用一个测试检查很多组数据。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习二：给返回 `Result` 的函数写测试</strong>（点击展开）</summary>
+
+**挑战**：写好了下面这个 `divide`（“相除”）。除数是 0 的时候，它不 panic，交回一个装着说明的 `Err`。给它补两个测试：一个查正常的情况，一个查除数是 0 的情况。
+
+1. 看一眼提示符。它的最后要是某个项目的名字，比如 `discount` 或 `hello`，先输入 `cd ..`，回到上一级文件夹。然后用 `cargo new divide` 创建项目，再 `cd divide` 进入它。
+2. 输入法保持在英文。把 `src/main.rs` 换成下面两段接起来的样子，中间空一行。第一段是现成的。第二段是骨架，把两处空位换成真正的代码。中文注释可以不打。
+
+```rust
+// Rust —— 第一段：题目给定，不用改
+fn divide(a: i32, b: i32) -> Result<i32, String> {
+    if b == 0 {
+        Err(String::from("cannot divide by zero"))
+    } else {
+        Ok(a / b)
+    }
+}
+
+fn main() {
+    println!("{:?} {:?}", divide(10, 2), divide(1, 0));   // Ok(5) Err("cannot divide by zero")
+}
+```
+
+`cannot divide by zero` 的意思是“不能除以 0”。`a / b` 是整数除法，第 3 章讲过：`10 / 2` 得 `5`，小数部分直接砍掉。`{:?}` 第 3 章讲过，它把 `Ok(5)` 整个打印出来。
+
+```rust,ignore
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn divides_two_numbers() {
+        /* (1) */        // divide(10, 2) 的结果必须是 Ok(5)
+    }
+    #[test]
+    fn refuses_to_divide_by_zero() {
+        /* (2) */        // divide(1, 0) 的结果必须是 Err(String::from("cannot divide by zero"))
+    }
+}
+```
+
+第二段是骨架。`divides_two_numbers` 是“两个数相除”，`refuses_to_divide_by_zero` 是“拒绝除以 0”。为了省地方，测试中间没空行，你想空一行也行。
+
+3. 提示，分两处：
+   - **(1)** 写 `assert_eq!(divide(10, 2), Ok(5));`。前面 `assert_eq!(first_letter("rust"), Ok('r'))` 是同一个样子。
+   - **(2)** 想想前面 `rejects_an_empty_word` 那个测试的 `Err(…)` 那一边是怎么写的。这里照着写，`Err(` 里是 `String::from(一句说明)`，说明就是 `cannot divide by zero`。这一行自己写，写完对照参考答案。
+4. 运行 `cargo run`，应该打印 `Ok(5) Err("cannot divide by zero")`。再运行 `cargo test`，两个测试都是 `ok`。
+5. 再想一想：把 (1) 的 `Ok(5)` 改成 `Ok(6)`，运行 `cargo test`。报告里 `left:` 和 `right:` 各是什么？哪一边写错了？看完改回来。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+(1) 那一行填 `assert_eq!(divide(10, 2), Ok(5));`。(2) 那一行填 `assert_eq!(divide(1, 0), Err(String::from("cannot divide by zero")));`。
+
+第 5 步：`left: Ok(5)` 是函数实际交回来的，`right: Ok(6)` 是你写的期望。函数没错，是期望写错了。这正是错误一说的：先看 `right` 对不对。
+
+**关键要点**：交回 `Result` 的函数，测试直接用 `assert_eq!` 检查它。正常的情况对 `Ok(…)`，失败的情况对 `Err(…)`。不需要 `#[should_panic]`。
+
+</details>
+</details>
 
 ***
