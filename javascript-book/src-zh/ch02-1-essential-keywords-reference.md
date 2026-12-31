@@ -23,6 +23,10 @@
 >
 > 对应到程序里：零件名是关键字；索引里的那一小段，是这一章的代码块；“详细用法见第几页”，是每一节末尾的链接。
 
+只是来查个词的话，查到词条就可以走。想弄得更明白，这一章后面还准备了几样东西。七组关键字，每组后面都有一道自测。自测先给你一段小程序，让你猜它打印什么。答案折叠在下面，猜完再打开。变量和控制流两组后面，另有一节“进阶”，多讲一个容易卡住的地方。速查表后面还有四节“进阶”。它们讲的是模块和异步（选读）、容易混淆的几对、常见错误、`self` 和 `Self`（选读）。
+
+还没安装 Rust？这一章的 Rust 代码，都可以贴进简介里说的 Rust Playground 来试。把整段贴进去，点 RUN。后面“常见错误”那两段，和去掉 `//` 看报错的那一处，也能在那里看到报错。
+
 ### 变量：`let`、`mut`、`const`、`static`
 
 > **📖 名词解释**
@@ -64,6 +68,62 @@ fn main() {
 上面这段 Rust 代码做的事：最上面两行写在 `main` 的外面。`const MAX_ITEMS: u32 = 3` 定义了常量 `MAX_ITEMS`，值是 3；冒号后面的 `u32` 是它的类型（一种只能装非负整数的类型），不能省。`static APP_NAME: &str = "cart"` 定义了一个整个程序运行期间都在的值 `APP_NAME`，它的类型 `&str` 可以先理解成“一段文字”。进入 `main` 以后，`let count = 1` 造了变量 `count`，但它不能改：`count += 1` 那一行只能注释掉，真这样写的话，编译器会报 `E0384`，意思是“不能给不可变变量赋第二次值”。想要能改的变量，得写 `let mut total = count`，所以接下来 `total += 1` 没问题。最后打印出 `1 2 3 cart`。
 
 和 JavaScript 的区别在这里：JavaScript 的 `const` 只禁止重新赋值；Rust 里普通的 `let` 把“重新赋值”和“改里面的内容”两件事都禁止了，写上 `mut` 才把两件事都放开。从 JavaScript 过来的人最容易在这里卡住：以为 `let` 和 JavaScript 的 `let` 一样能改。在 Rust 里要改，就加 `mut`。还有一点：`const` 和 `static` 都必须写明类型，值也必须是编译器事先就能算出来的。[第 3 章 — 内置类型和变量](ch03-built-in-types-and-variables.md) 专门讲 `const`。
+
+### 进阶：JavaScript 的 `const` 管不到里面，Rust 不写 `mut` 就不能改
+
+前面讲过，JavaScript 的 `const` 只禁止重新赋值，管不到里面的内容。光说不好体会，看一段代码。`cart`（购物车）是一个数组：
+
+```js
+// JavaScript —— const 只禁止重新赋值，管不到里面的内容
+const cart = [];
+cart.push("milk");                 // 没问题：cart 还是指向原来那个数组
+console.log(cart.length);          // 1
+```
+
+上面这段 JavaScript 代码做的事：`const cart = []` 造了一个空数组，交给变量 `cart`。`cart.push("milk")` 往这个数组里加了一项 `"milk"`（牛奶）。`cart` 是用 `const` 造的，可这一行完全合法。它没有让 `cart` 改指别的数组，变的只是数组里面的内容。最后一行把数组里有几项打印出来，结果是 1。`length`（长度）就是“有几项”。
+
+换成 Rust，做同一件事：
+
+```rust
+// Rust —— 往 Vec 里加东西，变量也得是可变的
+fn main() {
+    let mut cart = Vec::new();              // Vec：可以变长变短的一排格子；mut：允许改它里面的内容
+    cart.push(String::from("milk"));        // push：往末尾加一项；String::from("milk") 造出一段文字
+    println!("{}", cart.len());             // 1
+}
+```
+
+上面这段 Rust 代码做的事，和前面那段 JavaScript 一样。造一个空的清单，加一项 `"milk"`，再打印清单里有几项。两样东西要先认识一下：
+
+- `Vec`：Rust 里可以变长变短的一排格子，相当于 JavaScript 的数组。`Vec::new()` 造出一个空的 `Vec`。`::` 读作“里面的”。
+- `String::from("milk")`：造出一段文字。`String` 是“一段文字”这种类型。
+
+这一段要紧的只有一处不同：`let` 后面多了一个 `mut`。在 JavaScript 里，用 `const` 造的数组照样能 `push`。在 Rust 里，不写 `mut` 的变量连里面的内容都不能动。把 `mut` 去掉会报什么错，见本章后面的“进阶：这一章常见的两个错误”。
+
+**自测 1：先别运行，猜猜这段程序会打印哪两个数。** 提示：`let` 每出现一次，就造一个新变量，哪怕名字和外面的一样。函数里单独包一对花括号，花括号里面也算一层“里面”。
+
+```rust
+// Rust —— 自测：花括号里外各有一个 total
+const BASE: u32 = 10;
+fn main() {
+    let mut total = BASE;
+    {
+        let total = total * 2;
+        println!("{total}");
+    }
+    total += 1;
+    println!("{total}");
+}
+```
+
+<details>
+<summary>🔑 参考答案</summary>
+
+先打印 `20`，再打印 `11`。`BASE`（起步的数）是 10。`total`（合计）一开始也是 10。花括号里的 `let total = total * 2` 造了一个新的 `total`。等号右边的 `total` 还是外面那个，值是 10。新的 `total` 拿到 20，打印出来。花括号一结束，里面那个 `total` 就消失了。外面那个一点没变，还是 10。所以 `total += 1` 之后打印 11。
+
+要是把里面那行的 `let` 去掉，改的就是外面那个 `total`，两个数会变成 20 和 21。
+
+</details>
 
 ### 所有权：`move`、`&`、`&mut`、`ref`
 
@@ -116,6 +176,30 @@ fn main() {
 
 JavaScript 复制的是引用，从来不问一个值归谁。Rust 要问：`&` 把值借出去读，`&mut` 把值借出去写，`move` 让闭包把它用到的值收归己有；`ref` 只出现在模式里（模式是什么，见本章后面的“模式”一节）。[第 7 章 — 所有权与借用](ch07-ownership-and-borrowing.md) 讲这里的规则，[第 12 章 — 闭包和迭代器](ch12-closures-and-iterators.md) 会再回到 `move`。
 
+**自测 2：下面的闭包前面没有 `move`。先别运行，猜猜三行各打印什么。** 提示：整数和 `String` 不一样。一个值交给别的变量以后，不一定就被拿走。
+
+```rust
+// Rust —— 自测：一个没有 move 的闭包，和一个整数
+fn main() {
+    let name = String::from("Ada");
+    let greet = || println!("hi {name}");
+    greet();
+    println!("{name}");
+    let age = 36;
+    let also_age = age;
+    println!("{age} {also_age}");
+}
+```
+
+<details>
+<summary>🔑 参考答案</summary>
+
+依次打印 `hi Ada`、`Ada`、`36 36`。这个闭包前面没有 `move`，它只是借用了 `name`，没有把 `name` 拿走。所以调用完以后，`name` 照样能用。换成前面的 `move ||`，打印 `name` 的那一行就会被编译器拒绝，报的是 `E0382`。
+
+最后三行把一个整数交给另一个变量，它不会被移走。`age`（年龄）和 `also_age`（另一个年龄）里各有一个 36。像整数这样的小东西有一种本领：交给别人时自己复印一份，原件还在。这样的类型叫 `Copy` 类型，copy 就是“复印”。`String` 没有这种本领。`String` 交给别人就是移动，原来的变量不能再用了。
+
+</details>
+
 ### 控制流：`if`、`else`、`match`、`loop`、`while`、`for`、`in`、`break`、`continue`
 
 > **📖 名词解释**
@@ -165,6 +249,49 @@ fn main() {
 上面这段 Rust 代码做的事：第一行把 `if 2 > 1 { "bigger" } else { "smaller" }` 整个当成一个值，交给 `label`。在 Rust 里，`if`/`else` 自己就有值，所以用不着三元运算符；这里 `label` 得到 `"bigger"`。接着 `match 2` 拿 `2` 去和各个分支比：第一个分支写的是 `2 | 3`，意思是“2 或者 3 都算”，对上了，打印 `two or three`。然后是 `loop` 循环：`i` 从 0 开始，每一轮先加 1；如果 `i` 是偶数（`i % 2 == 0`，`%` 是取余数），就 `continue`，跳过这一轮剩下的部分；不然就看 `i * i` 有没有超过 20，超过了就 `break i`，跳出循环，并把 `i` 交出来当作整个循环的值。第一个“是奇数、并且平方超过 20”的数是 5，所以 `first_big` 是 5，打印 `bigger 5`；这时 `i` 也是 5。接着 `while i > 3` 只要条件成立，就一直把 `i` 减 1，减到 3 为止。最后的 `for item in [...]` 和 JavaScript 的 `for…of` 是一个意思：依次取出 `"apple"` 和 `"bread"`，每取一个就打印它和此时的 `i`，所以是 `apple 3` 和 `bread 3`。
 
 两个容易踩的坑。第一，Rust 的条件外面不写括号，而且条件必须是 `bool`（只有 `true` 和 `false` 两种值）：Rust 里没有真值，不能拿 `2` 或者一段文字直接当条件。第二，Rust 的 `in` 只属于 `for` 循环：`for item in collection` 就是 JavaScript 的 `for (const item of collection)`。[第 4 章 — 控制流](ch04-control-flow.md) 讲剩下的用法，包括 `0..3` 这样的范围（range）。
+
+### 进阶：Rust 数数用范围，没有 `i++`
+
+JavaScript 里最常见的数数写法是 `for (let i = 0; i < 3; i++)`。括号里分三段：从几开始、数到几为止、每次加几。`i++` 就是“给 `i` 加 1”。Rust 没有这种三段式，也没有 `++`。想给 `i` 加 1，写 `i += 1`。数数要靠范围（range），写成 `for i in 0..3`。`0..3` 读作“从 0 到 3，不含 3”，`i` 依次拿到 0、1、2。想连 3 也要，就写 `0..=3`，读作“从 0 到 3，包括 3”。
+
+```rust
+// Rust —— 用范围数数：0..3 不含 3，0..=3 含 3
+fn main() {
+    for i in 0..3 { println!("{i}"); }     // 0 —— 然后是 1、2
+    for i in 0..=3 { println!("{i}"); }    // 0 —— 然后是 1、2、3
+}
+```
+
+上面这段 Rust 代码做的事：第一个循环打印 0、1、2 三行。第二个循环多打印一个 3，一共四行。
+
+**自测 3：先别运行，猜猜打印什么。**
+
+```rust
+// Rust —— 自测：loop 交出来一个数，再拿它去 match
+fn main() {
+    let mut i = 0;
+    let hits = loop {
+        i += 1;
+        if i % 2 == 0 { continue; }
+        if i > 5 { break i; }
+    };
+    let label = match hits { 3 | 7 => "lucky", 1..=9 => "small", _ => "big" };
+    println!("{label}");
+}
+```
+
+<details>
+<summary>🔑 参考答案</summary>
+
+打印 `lucky`（幸运）。跟着 `loop` 走一遍：`i` 是偶数就 `continue`，所以只有奇数会被检查到。第一个大于 5 的奇数是 7。`break i` 把 7 交出来，`hits`（命中）就是 7。
+
+到了 `match`，第一个分支写着 `3 | 7`，7 对上了，于是选中 `"lucky"`，后面的分支不再看。第二个分支 `1..=9` 写的也是一个模式：1 到 9 之间的数，包括 9。
+
+要是把前两个分支的顺序调换，7 会先对上 `1..=9`，打印的就变成 `small`。`match` 只认第一个对得上的分支。这时编译器还会多提醒一句 `unreachable pattern`，意思是“有一个分支永远轮不到”。
+
+顺带说一句：`match` 和 `if` 一样，整个也可以当成一个值。`let label = match hits { … };` 就是把选中的那一串字交给 `label`（标签）。
+
+</details>
 
 ### 类型：`struct`、`enum`、`impl`、`trait`、`type`、`dyn`、`Self`、`crate`
 
@@ -234,6 +361,32 @@ fn main() {
 
 一个类把数据和方法装在一起；Rust 把它拆成 `struct`、`impl` 和 `trait`。[第 5 章 — 数据结构和集合](ch05-data-structures-and-collections.md) 讲结构体，[第 6 章 — 枚举与模式匹配](ch06-enums-and-pattern-matching.md) 讲枚举，[第 10 章 — trait 和泛型](ch10-traits-and-generics.md) 讲 trait 和 `dyn`。
 
+**自测 4：先别运行，猜猜打印什么。**
+
+```rust
+// Rust —— 自测：给结构体配上方法，再按字段里的值选一句话
+enum Mood { Happy, Tired }
+struct Pet { name: String, mood: Mood }
+impl Pet {
+    fn status(&self) -> &str {
+        match self.mood { Mood::Happy => "says hi", Mood::Tired => "is asleep" }
+    }
+}
+fn main() {
+    let pets = [Pet { name: String::from("Mimi"), mood: Mood::Tired }, Pet { name: String::from("Coco"), mood: Mood::Happy }];
+    println!("{} {}", pets[0].name, pets[0].status());
+}
+```
+
+<details>
+<summary>🔑 参考答案</summary>
+
+打印 `Mimi is asleep`（Mimi 睡着了）。先认识几个名字：`Mood`（心情）、`Pet`（宠物）、`status`（状态）。`Happy` 是“开心”，`Tired` 是“累了”。`says hi` 是“打招呼”，`is asleep` 是“睡着了”。`-> &str` 说的是这个方法交回一段文字。
+
+`pets`（宠物们）是一个数组，装着两只宠物。下标 0 上的那一只是 `Mimi`，心情是 `Tired`。`pets[0].status()` 调用的是 `impl Pet` 块里的方法。方法里的 `self` 就是点号前面的那个值。这里的 `self` 就是 `pets[0]`，也就是 `Mimi`。它用 `match` 看 `self.mood`，对上 `Mood::Tired`，交回 `is asleep`。所以合起来是 `Mimi is asleep`。把下标换成 1，就变成 `Coco says hi`。
+
+</details>
+
 ### 函数：`fn`、`->`、`return`、`where`、`pub`
 
 > **📖 名词解释**
@@ -271,6 +424,33 @@ fn main() {
 上面这段 Rust 代码做的事：`pub fn add(a: i32, b: i32) -> i32` 定义了一个函数 `add`：它收两个整数，`-> i32` 说的是“它交回来的是一个整数”，`pub` 说的是“这个模块外面也能用它”。函数体里只有一行 `a + b`，前面没有 `return`：在 Rust 里，函数最后一行那个不带分号的表达式，就是返回值。要是写成 `a + b;`，多出来的分号会把值丢掉，函数就什么都没交回去，类型对不上，编译器报 `E0308`。`find` 是一个泛型函数：`<T>` 是一个空位，调用的时候再填具体类型；`where` 下面的 `T: PartialEq` 是对空位的限制，意思是“填进来的类型必须能比较是否相等”。它在 `items` 里一个一个地找和 `target` 相等的项。`items.iter().enumerate()` 一边走一边告诉你“这是第几项”（下标 `i`）和“这一项是什么”（`item`）。找到了，`return Some(i)` 就立刻离开函数，把下标装在 `Some` 里交回去；走到头都没找到，就返回 `None`。返回类型 `Option<usize>` 的意思是“可能有一个下标，也可能没有”（`usize` 是一种非负整数类型，常用作下标）。`main` 里打印两样东西：`add(2, 3)` 得到的 5，和 `find(&[10, 20, 30], &30)` 找到的下标 2（`.unwrap()` 的意思是“盒子里肯定有东西，把它取出来”）。
 
 JavaScript 的函数一般要写 `return`，只有箭头函数的简写形式可以省掉：`(a, b) => a + b` 读作“一个带两个参数 `a`、`b` 的函数，它的结果就是 `a + b`”，箭头后面直接写结果。Rust 的写法更像这个简写：最后一个不带分号的表达式就是结果。`where` 列出一个泛型类型必须会做什么，和 TypeScript 里的 `T extends …` 一样。[第 8 章 — crate 和模块](ch08-crates-and-modules.md) 讲 `pub`，[第 10 章 — trait 和泛型](ch10-traits-and-generics.md) 讲泛型函数。
+
+**自测 5：先别运行，猜猜打印什么。** 提示：两个整数相除，结果还是整数，小数部分直接去掉。比如 7 除以 10 得 0。
+
+```rust
+// Rust —— 自测：一次提前 return，一次靠最后一行交回结果
+fn shipping(subtotal: i32) -> i32 {
+    if subtotal >= 50 {
+        return 0;
+    }
+    subtotal / 10 + 5
+}
+
+fn main() {
+    println!("{} {}", shipping(60), shipping(34));
+}
+```
+
+<details>
+<summary>🔑 参考答案</summary>
+
+打印 `0 8`。`shipping`（运费）按 `subtotal`（小计，买的东西一共多少钱）算运费。`>=` 读作“大于或等于”。
+
+`shipping(60)`：60 大于或等于 50，`return 0` 当场离开函数，交回 0。后面那一行根本没执行到。
+
+`shipping(34)`：条件不成立，落到最后一行 `subtotal / 10 + 5`。34 除以 10 得 3，再加 5 是 8。这一行没有 `return`，末尾也没有分号。函数最后一个不带分号的表达式，就是返回值。
+
+</details>
 
 ### 模式：`_`、`|`、`..`、`@`、`if let`、`let else`
 
@@ -318,6 +498,34 @@ fn main() {
 
 一个模式描述的是一个值的形状：一个元组、枚举的某一种变体、一个字面量（直接写在代码里的值，比如 `10`），或者一个范围。JavaScript 里靠解构和 `switch` 做的事，Rust 都交给模式来做。`let else` 让它后面的代码直接用一个普通的值，不用一直捧着一个 `Option`。[第 6 章 — 枚举与模式匹配](ch06-enums-and-pattern-matching.md) 展示每一种模式。
 
+**自测 6：同样是对不上，`if let` 和 `let else` 各会怎样？先别运行，猜猜打印几行、各是什么。**
+
+```rust
+// Rust —— 自测：if let 对不上，let else 对不上，各会怎样
+fn main() {
+    let scores = [Some(7), None];
+    if let Some(n) = scores[1] {
+        println!("second {n}");
+    }
+    let Some(n) = scores[1] else {
+        println!("no second score");
+        return;
+    };
+    println!("{n}");
+}
+```
+
+<details>
+<summary>🔑 参考答案</summary>
+
+只打印一行：`no second score`（没有第二个分数）。`scores`（分数）是一个数组，装着两个 `Option`。第一项是 `Some(7)`，第二项是 `None`。下标从 0 数起，所以 `scores[1]` 是第二项，也就是 `None`。
+
+`if let Some(n) = scores[1]` 对不上。它只是把花括号里的代码跳过去，什么都不打印，程序接着往下走。到了 `let else`，同一个值还是对不上。这一回必须去运行 `else` 块：打印 `no second score`，然后 `return` 让程序离开 `main`。所以最后一行 `println!("{n}")` 根本没执行到。
+
+要是把 `None` 换成 `Some(12)`，就会打印两行：`second 12` 和 `12`。
+
+</details>
+
 ### 安全：`unsafe`、`as`
 
 > **📖 名词解释**
@@ -349,6 +557,28 @@ fn main() {
 
 JavaScript 里没有 `unsafe`：这门语言没有办法把自己的检查关掉。在 Rust 里，`unsafe` 标出的是那几件编译器没法替你检查的事；其余的一切照样检查，而且写应用程序时很少用得到它。`as` 在数字类型之间转换，运行时从不失败：一个装着 `300` 的 `i32`，变成 `u8` 就是 `44`，因为只保留最低的 8 位。TypeScript 的 `as` 只是向编译器承诺一个类型；Rust 的 `as` 是真的把值转换了。[第 11 章 — From 和 Into trait](ch11-from-and-into-traits.md) 讲更安全的转换，[第 14 章 — 不安全的 Rust 与 WebAssembly](ch14-unsafe-rust-and-webassembly.md) 讲什么时候用 `unsafe` 才说得过去。
 
+**自测 7：先别运行，猜猜打印什么。**
+
+```rust
+// Rust —— 自测：两个 as 转换，各得到什么
+fn main() {
+    let too_big: i32 = 260;
+    let fits: u8 = 200;
+    println!("{} {}", too_big as u8, fits as u16);
+}
+```
+
+<details>
+<summary>🔑 参考答案</summary>
+
+打印 `4 200`。`too_big`（太大了）和 `fits`（装得下）是两个变量。左边：260 装不进 `u8`，它最大只能装到 255。`as` 不会报错，只保留最低的 8 位。也就是过了 255 以后从 0 重新数：260 减去 256，剩下 4。这和前面 300 变成 44 是一回事。
+
+右边：200 本来就在 `u8` 的范围里。`u16` 是另一种只装非负整数的类型。它有 16 位，格子比 `u8` 的 8 位多一倍，最多能装到 65535。还是拿里程表打比方：从 8 格的里程表抄到 16 格的里程表，数字原样不动。所以还是 200。
+
+记住这个差别。像 `u8` 转到 `u16` 这样，从位数少转到位数多，值原样不变。反过来，从位数多转到位数少，数小的时候没事。数大了装不下，多出来的高位就被丢掉。而且 `as` 不会提醒你。
+
+</details>
+
 ### 速查表：JavaScript 关键字和它们在 Rust 里的对应写法
 
 左栏是 JavaScript 里的写法，中栏是 Rust 里对应的写法，右栏是换了以后有什么变化。没学过 JavaScript 的话，左栏只要知道“有这么个词”就行，重点看中栏和右栏。
@@ -369,5 +599,289 @@ JavaScript 里没有 `unsafe`：这门语言没有办法把自己的检查关掉
 | `async` / `await` | `async` / `.await` | 思路一样；`.await` 要带一个点 |
 | `null` / `undefined` | `Option<T>` | “没有值”是 `None` 这个变体，不是一个到处都可能冒出来的值 |
 | `let` / `const` | `let mut` / `let` | 变量不写 `mut` 就不能改；`const` 是编译时就定下来的值 |
+
+***
+
+## 进阶（选读）：模块和路径、异步——先认一认写法
+
+读不懂可以先跳过。这两组词要到第 8 章和第 13.1 章才细讲。这里只把 JavaScript 和 Rust 的写法并排放着，让你认个脸。
+
+### 模块和路径：`mod`、`pub`、`use`、`crate`、`super`
+
+> **📖 名词解释**（这一小节的词）
+> - **模块（module）**：把一段相关的代码圈在一起的一块。圈里的东西，默认只有模块里面自己能用。
+> - **路径（path）**：一样东西在代码里的“地址”。它和第 2 章说的文件路径不是一回事。路径一层一层写出来，层和层之间用 `::` 隔开，比如 `crate::math::add`。
+> - **`export` 和 `import`**：JavaScript 里和 `pub`、`use` 对应的两个写法。`export` 是“公开出去”，`import` 是“拿进来用”。
+
+程序小的时候，所有代码写在一个文件里就行。代码一多，就要分成一块一块。JavaScript 靠文件来分。文件 `math.js`（math，数学）里写着一个函数 `add`。它开头写着 `export`，意思是“别的文件也可以用它”。另一个文件 `main.js` 里写着 `import { add } from "./math.js";`。这一句读作“从 `math.js` 这个文件里，把 `add` 拿进来”。拿进来以后，就能像自己写的函数一样调用。`add(2, 3)` 得到 5。
+
+> **💡 生活比喻**
+> 一栋办公楼里隔着一间间房间。每间房间里的东西，默认只有本房间的人能用。想让大家都能来取，就得在这件东西上贴一张“公用”的标签。找东西的时候要说清地址，比如“从大楼大门进去，左转第二间，叫 `math` 的那间”。天天去同一间取同一样东西，就干脆在通讯录里记一条“`math` 的 `add`”，以后说名字就行。
+>
+> 对应到程序里：房间是模块，写成 `mod`；“公用”的标签是 `pub`；“从大门进去”是 `crate::`；“先回到走廊，再进另一间”是 `super::`；通讯录里的那一条是 `use`。
+
+Rust 把这两个文件的事写在同一个文件里：
+
+```rust
+// Rust —— mod、pub、use、crate、super
+mod math {                                   // mod：造出一个模块，花括号里的东西都归它管
+    pub fn add(a: i32, b: i32) -> i32 { a + b }   // pub：模块外面也能用
+}
+mod shop {                                   // 再造一个模块，和 math 是平级的
+    use crate::math::add;                    // use：给一条路径起个短名字；crate:: 从根算起
+    pub fn total() -> i32 { add(2, 3) + super::math::add(4, 4) }   // super::：先回到上一级，再找 math
+}
+fn main() {
+    println!("{}", shop::total());           // 13
+}
+```
+
+上面这段 Rust 代码做的事：`mod math { … }` 造出一个叫 `math` 的模块。它的作用相当于 JavaScript 里的一个文件。里面的函数 `add` 前面写着 `pub`，所以模块外面也用得到它。`shop`（商店）是另一个模块，和 `math` 平级。它里面的 `use crate::math::add;` 是“把 `crate::math::add` 这条长路径，简化成名字 `add`”。`crate::` 的意思是“从当前 crate 的根开始找”。根就是最外面那一层，`main` 和这两个模块都住在这一层。所以下一行直接写 `add(2, 3)`。
+
+同一行里的 `super::math::add(4, 4)` 没有起短名字，而是把路径写全。`super::` 的意思是“先回到上一级”。这里是回到根，再进 `math` 找 `add`。两半各算一次：5 和 8，加起来是 13。`main` 自己也住在根上，所以找 `shop` 的时候直接写 `shop::total()`。
+
+JavaScript 靠文件分开放代码。Rust 靠模块，而且一个文件里可以有多个模块。`mod` 是造出模块。`use` 只是抄一条近路，它自己不造任何东西，也不会替你把东西公开出去。想让模块外面用得到，还得靠 `pub`。怎样把模块搬到单独的文件里，第 8 章会讲。
+
+### 异步：`async`、`await`
+
+> **📖 名词解释**（这一小节的词）
+> - **异步（async）**：发起一件事之后不站在原地干等，等它有结果了再回来处理。
+> - **Promise**：JavaScript 里“以后才会有结果”的凭证。
+> - **Future**：Rust 里对应的凭证，代表一件将来才有结果的事。写法和 Promise 只差一个点。差别只有一处：不去 `.await` 它，它就不会跑。见下面的代码。
+
+有些事要等：从网上取一个数据，读一个很大的文件。等的时候，程序最好去干别的活，这叫异步。先看 JavaScript：
+
+```js
+// JavaScript —— async 函数里可以 await：等到结果，再往下走
+function fetchPrice() {
+  return Promise.resolve(42);         // 造一个马上就有结果的 Promise，结果是 42
+}
+
+async function showTotal() {
+  const price = await fetchPrice();   // await：等 fetchPrice 的结果，拿到了再往下走
+  console.log(`total ${price}`);
+}
+
+showTotal();                          // total 42
+```
+
+上面这段 JavaScript 代码做的事：`fetchPrice`（取价格）交回一个 Promise。Promise 是一张“以后才会有结果”的凭证。这张凭证里的结果马上就有，是 42。`async function showTotal()` 定义的是一个异步函数。`async` 是在说“这个函数里面可以停下来等”。`await fetchPrice()` 读作“等 `fetchPrice` 的结果，拿到了再往下走”。拿到以后交给变量 `price`（价格）。所以最后打印 `total 42`。
+
+Rust 的写法很像。这一段要用上 `tokio` 这个 crate 才能运行，办法在代码后面：
+
+```rust
+// Rust —— async、await：要用上 tokio 这个 crate 才能运行，见代码后面
+#[tokio::main]
+async fn main() {
+    show_total().await;
+}
+async fn fetch_price() -> u32 {
+    42
+}
+async fn show_total() {
+    let price = fetch_price().await;    // .await：等结果。和 JavaScript 相比，多了一个点
+    println!("total {price}");
+}
+```
+
+上面这段 Rust 代码做的事和 JavaScript 那段一样，打印 `total 42`。逐行对一下：
+
+- `async fn` 对应 `async function`，都是在说“这个函数里可以停下来等”。思路和速查表里说的一样。
+- `fetch_price().await` 对应 `await fetchPrice()`。意思一样，只是多了一个点。读的时候想成“点号前面那张凭证，我要等它的结果”。
+- `show_total().await` 写法上也只是多了一个点。只有一处要留意。在 JavaScript 里，写 `showTotal()` 的那一刻，函数体就开始执行了。Rust 里，只写 `show_total()` 只是造出一张凭证。不去 `.await` 它，函数体一步都没跑。所以在 `main` 里写了 `show_total().await`。
+- 第一行 `#[tokio::main]` 是固定写法，照着抄就行，第 13.1 章会讲。它的意思是“让这个 `main` 可以是异步的”。
+
+还有一条规矩现在就能记住：`.await` 只能写在 `async` 函数里面。
+
+想亲手运行这一段，有两条路。
+
+装好了 Rust 的：做完第 2 章后你会有一个 `hello` 项目。用编辑器打开它的 `Cargo.toml`，在 `[dependencies]` 下面加上这一行，再运行 `cargo run`：
+
+```toml
+tokio = { version = "1", features = ["full"] }
+```
+
+`features = ["full"]` 的意思是“把 tokio 的附加功能全打开”。不要只敲 `cargo add tokio`。那样附加功能没有打开，编译器会报错，说在 `tokio` 里找不到 `main`。
+
+还没装的：这一段也能贴进 Rust Playground，点 RUN。
+
+> 📌 **另请参阅：** [第 8 章 — crate 和模块](ch08-crates-and-modules.md) 讲怎样把模块搬到单独的文件里；[第 13.1 章 — 异步编程：Promise 与 Future](ch13-1-promises-vs-futures.md) 从头讲异步，开头教你装上 `tokio`。
+
+***
+
+## 进阶：容易混淆的几对
+
+有三对词意思相近，初学时最容易用混：`let` 和 `const`、`String` 和 `&str`、`mod` 和 `use`。下面这段程序把三对都用上了。
+
+```rust
+// Rust —— 三对容易混淆的词：let 和 const、String 和 &str、mod 和 use
+mod menu {                                    // mod：造出一个模块（一个装代码的盒子）
+    pub fn price(dish: &str) -> i32 { match dish { "noodles" => 12, _ => 8 } }   // &str：借来读的一段文字
+}
+fn main() {
+    use crate::menu::price;                   // use：给 price 起个短名字
+    const TAX: i32 = 1;                       // const：编译时就定下来的值
+    let mut dish = String::from("noodles");   // String：自己占一块地方、能改的一段文字
+    println!("{}", price(&dish) + TAX);       // 13
+    dish.push_str(" soup");                   // String 能改：在后面接上几个字
+    println!("{dish} {}", price("rice") + TAX);   // noodles soup 9
+}
+```
+
+上面这段 Rust 代码做的事：`mod menu { … }` 造出一个模块 `menu`（菜单）。模块里只有一个函数 `price`（价格）。菜名是 `"noodles"`（面条），交回 12。别的菜一律交回 8。`main` 里先用 `use` 给 `price` 起了个短名字。接着 `const TAX: i32 = 1` 造了常量 `TAX`（税），值是 1。`let mut dish = String::from("noodles")` 造了一段能改的文字 `dish`（菜）。`price(&dish) + TAX` 是 12 加 1，打印 13。然后 `dish.push_str(" soup")` 在那段文字后面接上 `" soup"`（汤），`dish` 变成 `"noodles soup"`。最后再算一次：`price("rice")` 是 8，加 1 得 9。所以打印 `noodles soup 9`。
+
+下面把三对各说一段。
+
+**`let` 和 `const`。** 两个都给一个值起名字，区别在“值是什么时候定下来的”。`let` 的值是程序运行到这一行时才有的，平时用的变量都是它。JavaScript 里用 `const` 的地方，换成 Rust 最贴切的是不带 `mut` 的 `let`。`const` 的值要在编译时就能算出来，所以必须写明类型，而且以后永远不能改。
+
+**`String` 和 `&str`。** 两个都是“一段文字”。`String` 自己占着一块地方，想加字、删字都行，`dish.push_str(…)` 就是在改它。`&str` 是“借来看一看的文字”。它指着一段已经存在的文字，自己不改它。带引号的 `"rice"` 就是 `&str`。`&dish` 是对 `String` 的引用，传给函数的时候 Rust 会自动把它当成 `&str`。一个函数只是读一读文字，像 `price` 这样，参数就写 `&str`。带引号的 `"rice"` 和加了 `&` 的 `&dish` 都能传进去。`&` 不能省。写成 `price(dish)`，编译器会报 `E0308`，类型不匹配。
+
+**`mod` 和 `use`。** `mod` 造出一个模块。`use` 给已经存在的东西起个短名字。同一个模块只能用 `mod` 造一次。造两次，编译器会报 `E0428`，意思是“这个名字定义了不止一次”。`use` 可以写在一个函数里面，像上面那样，只在这个函数里有效。模块是什么，见前面的“进阶（选读）：模块和路径、异步——先认一认写法”。
+
+***
+
+## 进阶：这一章常见的两个错误
+
+这一章的词里，初学时最容易出错的是两个：`mut`，和 `if` 后面的条件。下面两段是写错的代码，看它错在哪就行。想亲眼看报错，有两条路。装好了 Rust 的：把 `hello` 项目的 `src/main.rs` 换成这段，在 `hello` 文件夹里运行一次 `cargo run`。看完把它换下来，再换下一段。还没装的：把整段贴进 Rust Playground，点 RUN。第一行中文注释可以不打，不打的话报错里的行号各减 1。
+
+### 错误一：想改，却忘了写 `mut`
+
+```rust,ignore
+// Rust —— ❌ 想往名单里加一个名字，却忘了写 mut
+fn main() {
+    let names = Vec::new();
+    names.push(String::from("Ada"));
+    println!("{}", names.len());
+}
+```
+
+编译器的报错很长，只留下最重要的几行。书里省掉了两行只有一个 `|` 的线，位置在 `help:` 的正上方和正下方：
+
+```text
+error[E0596]: cannot borrow `names` as mutable, as it is not declared as mutable
+ --> src/main.rs:4:5
+  |
+4 |     names.push(String::from("Ada"));
+  |     ^^^^^ cannot borrow as mutable
+help: consider changing this to be mutable
+3 |     let mut names = Vec::new();
+  |         +++
+```
+
+按第 2 章说过的办法，只看三处：
+
+- **结论**（第一行）：`names` 没有声明成可变的，却要借出去写。`not declared as mutable` 是“没有声明成可变的”。
+- **地点**（第二行）：`src/main.rs:4:5`，第 4 行、第 5 个字符的位置，正是 `names` 的开头。
+- **箭头**（第五行）：`^^^^^` 指着 `names`，后面的 `cannot borrow as mutable` 是“不能借出去写”。
+
+为什么错：`let names = Vec::new()` 造的是一个不可变的变量。不可变的意思是“不能重新赋值，也不能改里面的内容”。`push` 要往里面加东西，正是“改里面的内容”。在 JavaScript 里，用 `const` 造的数组照样能 `push`。所以在 JavaScript 里养成了习惯的人，很容易在这里出错。
+
+怎么改：看 `help:` 那一行和它下面两行。`help` 是“帮助”。编译器已经把改好的样子写出来了。`let` 后面加上 `mut`，底下的 `+++` 标出多出来的部分。照着改：
+
+```rust
+// Rust —— ✅ 想改它，就在 let 后面写上 mut
+fn main() {
+    let mut names = Vec::new();
+    names.push(String::from("Ada"));
+    println!("{}", names.len());          // 1
+}
+```
+
+上面这段 Rust 代码做的事：造一个能改的空名单 `names`。往里加一个名字 `Ada`，再打印名单里有几项，结果是 1。以后再看到 `E0596`，先去找那个少了 `mut` 的 `let`。它有个兄弟 `E0384`，意思是“不能给不可变变量赋第二次值”，也是同一个治法。
+
+### 错误二：像 JavaScript 那样，直接拿一个数字当 `if` 的条件
+
+```rust,ignore
+// Rust —— ❌ 像 JavaScript 那样，直接拿一个数字当条件
+fn main() {
+    let item_count = 2;
+    if item_count {
+        println!("not empty");
+    }
+}
+```
+
+```text
+error[E0308]: mismatched types
+ --> src/main.rs:4:8
+  |
+4 |     if item_count {
+  |        ^^^^^^^^^^ expected `bool`, found integer
+```
+
+还是三处：
+
+- **结论**（第一行）：`mismatched types`（类型不匹配）。
+- **地点**（第二行）：`src/main.rs:4:8`，第 4 行、第 8 个字符，正是 `item_count` 的开头。
+- **箭头**（最后一行）：`expected` 是“要的是”，`found` 是“给的是”。要的是 `bool`，给的是整数（integer）。
+
+为什么错：在 JavaScript 里，`if (item_count) { … }` 是常见写法，数字不是 0 就算“真”。Rust 没有这一套。`if` 后面必须是一个结果只有 `true` 或 `false` 的判断。`item_count` 是 2，是一个整数，不是 `bool`。所以编译器停了下来。
+
+怎么改：这次编译器没有给出改好的版本，得你自己把条件写成一个判断。想说“清单不是空的”，就写 `item_count > 0`：
+
+```rust
+// Rust —— ✅ 条件写成一个明确的判断
+fn main() {
+    let item_count = 2;
+    if item_count > 0 {
+        println!("not empty");            // not empty
+    }
+}
+```
+
+上面这段 Rust 代码做的事：`item_count`（项数）是 2，`item_count > 0` 成立，所以打印 `not empty`（不是空的）。`while` 的条件也是同一条规矩。
+
+***
+
+## 进阶（选读）：深入一点——`self` 和 `Self`
+
+读不懂可以先跳过。`self` 和 `Self` 只差大小写，意思却完全不同：一个是值，一个是类型。这一章里它们出现过好几次了。这里放到一起讲清楚。
+
+> **💡 生活比喻**
+> 一台电视机的遥控器上，每个键都只管“手里这一台”。有的键只是看一眼，比如“显示当前频道”：按了，屏幕上出现这一台的频道号，电视机什么都没变。有的键会调，比如音量加：按了，这一台的音量就变了。不管是看还是调，管的都是“这一台”。这个“这一台”就是 `self`。遥控器背面还印着一行“适用于某某型号”，说的是“哪一种”，不是“哪一台”。这个“某某型号”就是 `Self`。它是一个类型的名字，不是哪一台具体的电视机。
+>
+> 对应到程序里：手里的这一台电视，是调用方法时点号前面的那个值，写成 `self`。只看一眼、不改的键，第一个参数写 `&self`。会调的键，写 `&mut self`。下面例子里的 `doubled` 是只看一眼的那一种。它看一眼分数，交回一个新的值，原来那一台没动。型号是 `impl` 块针对的那个类型，写成 `Self`。`self` 是一个值，`Self` 是一个类型。
+
+```rust
+// Rust —— self 是“这一个值”，Self 是“这一个类型”
+struct Score { points: u32 }
+impl Score {
+    fn doubled(&self) -> Self {            // self：点号前面的那一个值；Self：这里的 Score
+        Self { points: self.points * 2 }   // 等于写 Score { points: self.points * 2 }
+    }
+    // fn tripled(&self) -> self { Self { points: self.points * 3 } }   // ❌ error[E0573]: expected type, found module `self`
+}
+fn main() {
+    let first = Score { points: 21 };
+    println!("{} {}", first.points, first.doubled().points);   // 21 42
+}
+```
+
+上面这段 Rust 代码做的事：`Score`（得分）是一个结构体，只有一个字段 `points`（分数）。`main` 里造出一个得 21 分的 `Score`，交给 `first`（第一个）。`first.doubled()`（翻倍）交回另一个 `Score`，得分是 `first` 的两倍，也就是 42。`first` 自己没变，还是 21。所以打印 `21 42`。`Score { points: 21 }` 这种写法是在造一个结构体的值：类型名、花括号、每个字段填什么。
+
+下面把这两个词分开说。
+
+**`self` 是一个值，只能当方法的第一个参数。** 它就是“点号前面的那个值”。调用 `first.doubled()` 的时候，`self` 就是 `first`。你不用自己把它传进去。写 `first.doubled()` 就行，不用写 `first.doubled(first)`。它前面的 `&` 和 `&mut` 跟普通参数一个意思。`&self` 是借来读一读，`&mut self` 是借来改一改。`self.points` 就是“这一个 `Score` 自己的 `points`”。
+
+**`Self` 是一个类型。** 在 `impl` 块里，它是“这个块针对谁”的简写。在 `impl Score { … }` 里，`Self` 就是 `Score`。所以 `-> Self` 等于 `-> Score`，`Self { points: … }` 等于 `Score { points: … }`。可是离开了 `impl` 块，比如到了 `main` 里，`Self` 就没有意义了，只能写 `Score`。
+
+**把 `Self` 写成小写的 `self`，编译器会报 `E0573`。** 上面代码里注释掉的那一行就是。想亲眼看，把那一行开头的 `//` 去掉，再运行一次。装好了 Rust 的，把整段换进 `hello` 项目的 `src/main.rs`，在 `hello` 文件夹里运行 `cargo run`。还没装的，把整段贴进 Rust Playground，点 RUN。报错说 `expected type`（要的是类型），`found module`（找到的是模块），说的是 `self`。为什么说“模块”？小写的 `self` 单独出现时，意思是“现在所在的模块”，见本节最后。箭头指着 `->` 后面那个小写的 `self`。下面还有一句 `help:`（提示）：`a self type with a similar name exists`。意思是“有一个只是大小写不同的类型”。再下面，编译器把改好的那一行也写出来了。看完记得把 `//` 加回去。以后看到 `E0573`，先看“找到的是什么”。找到的是 `self`，就把 `self` 改成 `Self`。
+
+**写在 trait 里的时候，`Self` 没法换成具体的名字。** 下面这段只是一张清单，不用运行。
+
+```rust
+// Rust —— 写在 trait 里，Self 是“来实现这个 trait 的那个类型”
+trait Doubled {
+    fn doubled(&self) -> Self;      // 这里只能写 Self：写 trait 的时候还不知道谁来用
+}
+```
+
+上面这段 Rust 代码做的事：它只是一张能力清单。清单规定“要有一个 `doubled`，它交回来的还是 `Self`”。谁来实现它，`Self` 就是谁。给 `Score` 实现，那一个 `impl` 块里的 `Self` 就是 `Score`。要是再给别的结构体实现 `Doubled`，那一个块里的 `Self` 就是那个结构体。写 trait 的时候还不知道以后谁来用它，所以只能写 `Self`。
+
+**有没有 `self`，还决定了怎样调用。** 第一个参数是 `self` 的，带着 `&` 或 `&mut` 也算，用点号调用，比如 `first.doubled()`。第一个参数不是 `self` 的，比如前面的 `User::new`，要写成“类型名、两个冒号、函数名”。这种函数叫关联函数（associated function）。
+
+最后一个小提醒。路径开头的 `self::` 是小写，后面跟着两个冒号。它和这里的 `self` 参数没有关系，意思是“现在所在的这个模块”，第 8 章会讲。
+
+一句话记住：小写的 `self` 是“这一个”，一个值。大写的 `Self` 是“这一种”，一个类型。
 
 ***
