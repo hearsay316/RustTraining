@@ -248,6 +248,203 @@ axum 把这种“包一层”的东西叫**层**（layer）：`Router::layer` �
 | Express：路由和中间件 | axum：`Router`、处理函数、来自 `tower` 的层 | 本章，以及 [第 17 章 — 综合大项目：做一个短链接服务](ch17-capstone-project.md) |
 | npm | cargo | [第 8.1 章 — 包管理：Cargo 和 npm](ch08-1-package-management-cargo-vs-npm.md) |
 
+## 进阶：迁移不是一句一句照着翻
+
+上面那张对照表，一行是一样东西：旧家放在哪儿，新家放在哪儿。可是照着表把每一样都搬过去，程序还是常常编译不过。因为旧家的东西搬过来了，放的规矩也跟着换了。有些事在 JavaScript 里靠习惯就行，到了 Rust 得按规矩写。这一节讲四个这样的习惯。每个都先看 JavaScript 怎么写，再看 Rust 怎么写。
+
+> **💡 生活比喻**
+> 本章开头的比喻里，旧家书堆在床头、锅放在地上，怎么顺手怎么来。新家规定书放书架、锅放橱柜。老朋友按老经验来问剪刀在哪儿，就找不到了。位置之外，新家的规矩还有好几条。旧家每样东西是什么，用的人心里有数就行，不用写出来。新家规定每样东西要贴上标签，写明它是什么。旧家抽屉空着就空着，不用贴什么。新家规定空抽屉要贴一张“空”的标签。旧家出了事，喊一声就行。新家规定出了事要留一张字条，写清楚出了什么事。旧家的东西谁想摆就谁摆。新家规定东西归谁管，搬进去之前就得说好。
+>
+> 对应到程序里：贴标签写明是什么，是 Rust 里写类型。“空”的标签，是 `Option`。喊一声，是 JavaScript 里的 `throw`（第 9 章讲过）。字条，是 `Result`。东西归谁管，是所有权。老朋友按旧习惯来，就是照着 JavaScript 一句一句翻。
+
+> **📖 名词解释**（这一节的词）
+> - **类型（type）**：一个值是数字、文字还是别的。写明了，就是它的类型。第 3 章讲过。
+> - **`Option<T>`**：一个盒子，可能有、也可能没有东西。有时是 `Some(值)`，没有时是 `None`。第 6 章讲过。
+> - **`Result<T, E>`**：一次可能失败的操作的结果。成功是 `Ok(结果)`，失败是 `Err(说明)`。第 9 章讲过。
+> - **`?`**：写在一句的末尾。看到 `Err` 就原样往回交，看到 `Ok` 就把里面的值拿出来。第 9 章讲过。
+> - **所有权（ownership）**：每个值有一个主人。主人可以把值借给别人用，也可以整个交出去。第 7 章讲过。
+
+这一节有四段 Rust 代码。想亲手试，照这五步做：
+
+1. 把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。
+2. 找到 `hello` 项目（第 2 章建的）。在终端里输入 `cd hello`，进入它。提示符的最后是 `hello`，就说明对了。找不到 `hello` 了，就在放项目的那个文件夹里运行 `cargo new hello`，再 `cd hello`。
+3. 在编辑器里点“文件 → 打开文件夹”，选 `hello`。再点开 `src` 里的 `main.rs`。
+4. 把里面的内容全删掉，换成这一节的四段代码里的一段。
+5. 在 `hello` 文件夹里的终端运行 `cargo run`，看结果。看完再换下一段。
+
+### 习惯一：不写类型 → 先写清类型
+
+JavaScript 的函数不写类型。传进来的东西是什么，要到运行的时候才知道。加号还有一个脾气：两边有一边是文字，它就不加了，改成把两边接起来。
+
+```js
+// JavaScript —— 不写类型：传文字进来也不报错
+function add(a, b) {
+  return a + b;
+}
+console.log(add(1, 2));        // 3
+console.log(add(1, "2"));      // 12 —— 不是 3。加号把 1 和 "2" 接成了一段文字 "12"
+```
+
+上面这段 JavaScript 代码做的事：`add`（相加）把两个东西相加。传两个数字，打印 `3`。第二个传成文字 `"2"`，加号就变成了拼接。打印出来的是文字 `"12"`。没有人提醒你传错了。
+
+Rust 的函数要把每个参数的类型、返回值的类型都写出来：
+
+```rust
+// Rust —— 参数和返回值都写上类型；传文字进来，编译不过
+fn add(a: i32, b: i32) -> i32 {
+    a + b
+}
+
+fn main() {
+    println!("{}", add(1, 2));             // 3
+    // println!("{}", add(1, "2"));        // ❌ error[E0308]: mismatched types（类型对不上）
+}
+```
+
+上面这段 Rust 代码做的事：第 2 行读作“`add` 收两个 `i32` 整数，交出一个 `i32`”。`->` 后面是返回值的类型。花括号里的 `a + b` 就是交出去的值（第 4 章讲过）。`main` 里调用 `add(1, 2)`，打印 `3`。倒数第二行被注释掉了：它传的是文字 `"2"`，类型对不上，编译不过。想亲眼看，取消那一行的注释，就是把行首的 `//` 删掉。然后运行一次，看完把 `//` 加回去。
+
+- **必须写类型的地方**：函数的参数、函数的返回值、结构体的字段。
+- **可以不写的地方**：`let` 的后面。编译器看你给的值，自己定出类型。这叫类型推断（第 3 章讲过）。
+
+在 JavaScript 里，传错东西要等那一行运行了才出事，而且悄悄算出一个错的数。在 Rust 里，它在编译这一步就被拦下了。
+
+### 习惯二：到处用 null → 用 Option，先分清有没有
+
+JavaScript 里，“没有”就是 `null` 或 `undefined`。它像别的值一样到处传。用的人忘了检查，它就悄悄参与计算。
+
+```js
+// JavaScript —— 找不到就给 null；用的人忘了检查，就算出一个错的数
+function findPrice(name) {
+  if (name === "apple") return 4;
+  return null;                         // 没有这件商品
+}
+console.log(findPrice("apple") + 1);   // 5
+console.log(findPrice("pear") + 1);    // 1 —— null 被当成 0，没人提醒
+```
+
+上面这段 JavaScript 代码做的事：`findPrice`（查价格）查一样商品的价格。查到就交出数字，查不到就交出 `null`。调用的人直接加 1。苹果有价格，得 `5`。梨没有价格，`null + 1` 得 `1`。程序没报错，数却是错的。
+
+Rust 没有 `null`。“可能有、也可能没有”写进类型里，叫 `Option`（第 6 章讲过）。它是一个盒子：有东西是 `Some(值)`，没有是 `None`。
+
+```rust
+// Rust —— 返回类型写 Option<i32>：可能有，也可能没有。用之前必须先分两种情况
+fn find_price(name: &str) -> Option<i32> {
+    if name == "apple" { Some(4) } else { None }
+}
+
+fn main() {
+    match find_price("pear") {
+        Some(price) => println!("costs {}", price + 1),   // 有：把里面的数拿出来用
+        None => println!("no such item"),                 // 没有：照你事先想好的办法办
+    }
+}
+```
+
+上面这段 Rust 代码做的事：`find_price` 的返回类型是 `Option<i32>`。意思是“可能有、也可能没有一个 `i32`”。花括号里的 `if` 分两种情况：查到算出 `Some(4)`，查不到算出 `None`。两边各算出一个值，整个 `if` 就是函数交回的值，不用写 `return`（第 4 章讲过）。
+
+`main` 里用 `match` 分两种情况（第 6 章讲过）。是 `Some(price)`，就把盒子里的数交给 `price`，打印 `costs`（花费）和价格加 1。是 `None`，就打印 `no such item`（没有这件商品）。这次查的是梨，所以打印 `no such item`。
+
+想跳过“分情况”，直接写 `find_price("pear") + 1`？编译器不放行。它要等你说清楚“没有的时候怎么办”。另一条路是给个默认值：`find_price("pear").unwrap_or(0)`。盒子空着就用 0，相当于 JavaScript 的 `?? 0`（第 6 章讲过）。
+
+### 习惯三：出了错就 throw → 交回 Result，用 ? 往上传
+
+JavaScript 的做法是 `throw`：一出错就把一个错误抛出去，这一行下面的代码不跑了。调用的人得记得用 `try … catch` 接住。可是从函数的名字上，看不出它会不会抛。
+
+```js
+// JavaScript —— 出错就 throw：从函数名字上看不出来，调用的人得记得 try … catch
+function triple(text) {
+  const count = Number(text);
+  if (Number.isNaN(count)) throw new Error("not a number");   // 抛出错误，下面不跑了
+  return count * 3;
+}
+try {
+  console.log(triple("x"));             // 想用结果，得先包在 try 里
+} catch (e) {
+  console.log("failed: " + e.message);  // failed: not a number
+}
+```
+
+上面这段 JavaScript 代码做的事：`triple`（乘三）想把一段文字变成数字，再乘 3。文字是 `"x"`，变成的不是数字，它就 `throw` 一个错误。`try` 里那句打印没有机会运行。程序跳进 `catch`，打印 `failed: not a number`（失败：不是数字）。
+
+Rust 的做法是 `Result`（第 9 章讲过）。可能失败的函数，交回的要么是 `Ok(结果)`，要么是 `Err(说明)`。会不会失败，写在返回类型里，一眼就能看见。
+
+```rust
+// Rust —— 可能失败就交回 Result；调用的人用 ? 把 Err 原样往上传
+fn triple(text: &str) -> Result<i32, String> {
+    let count = text.parse::<i32>().map_err(|_| String::from("not a number"))?;
+    Ok(count * 3)
+}
+
+fn main() {
+    println!("{:?}", triple("4"));     // Ok(12)
+    println!("{:?}", triple("x"));     // Err("not a number")
+}
+```
+
+上面这段 Rust 代码做的事，逐行说明。行号把第一行注释算进去：
+
+- 第 2 行，返回类型 `Result<i32, String>` 读作“要么是一个 `i32`，要么是一段文字”。
+- 第 3 行有三层，从里往外看。里层是 `text.parse::<i32>()`：把文字变成 `i32`。`::<i32>` 说明要变成哪一种数字（第 2 章讲过）。它交回的是一个 `Result`。
+- 中层是 `.map_err(|_| String::from("not a number"))`。`parse` 失败时的说明，是编译器自己的一种类型，不是文字。可第 2 行说好了，失败时交回一段文字（`String`）。所以要用 `map_err` 把那份说明换成一句话（第 9 章讲过）。括号里的 `|_|` 是一个闭包。它不看原来的说明，只交出 `String::from("not a number")`。
+- 外层是行尾的 `?`：看到 `Err` 就原样往回交，函数到此为止。看到 `Ok`，就把里面的数交给 `count`。
+- 第 4 行，`Ok(count * 3)`：算出结果，装进 `Ok` 交回去。这就是函数交出的值（第 4 章讲过）。
+- 第 8、9 行，`{:?}` 把整个盒子打印出来（第 3 章讲过）。传 `"4"` 打印 `Ok(12)`，传 `"x"` 打印 `Err("not a number")`。
+
+`throw` 和 `Result` 最大的不同：会不会出错，写在函数的返回类型里。调用 `triple` 的人一看见 `Result`，就知道得处理两种情况。办法有三种。用 `match` 分两种情况。自己也交回 `Result`，在后面加 `?` 往上传（第 9 章讲过）。或者像上面的 `main` 那样，只是看看结果，用 `{:?}` 直接打印。
+
+### 习惯四：对象想怎么改就怎么改 → 先想清楚数据归谁
+
+JavaScript 里，对象拿到手就能改。两个变量指向同一个对象，改一个，两个都变。
+
+```js
+// JavaScript —— 对象拿到手就能改；两个名字指向同一个对象，改一个，两个都变
+const cart = { items: ["apple"] };
+const view = cart;                     // 没有复制：view 和 cart 是同一个对象
+view.items.push("bread");              // 往 view 里加一件
+console.log(cart.items.length, view.items.length);   // 2 2 —— cart 也跟着变了
+```
+
+上面这段 JavaScript 代码做的事：`cart`（购物车）是一个对象，里面有一件 `"apple"`。`view` 只是给同一个对象又起了一个名字。往 `view` 里加一件 `"bread"`，`cart` 也多了一件。两个名字打印出来的都是 `2`。
+
+Rust 的每个值都有主人（第 7 章讲过）。想让别的变量或函数用它，先选一样：借去看，借去改，或者整个交出去。
+
+```rust
+// Rust —— 一个数据归谁，先说清楚：交出去就直接给，借去看写 &，借去改写 &mut
+fn main() {
+    let mut cart = vec![String::from("apple")];
+    push_bread(&mut cart);                  // 借去改：改完，cart 还归 main
+    let view = &cart;                       // 借去看：只读
+    println!("{}", view.len());             // 2
+    let taken = cart;                       // 交出去：从此它归 taken，cart 这个名字不能再用了
+    println!("{}", taken.len());            // 2
+}
+fn push_bread(cart: &mut Vec<String>) { cart.push(String::from("bread")); }
+```
+
+上面这段 Rust 代码做的事，逐行说明。行号把第一行注释算进去：
+
+- 第 3 行，`let mut cart` 用 `vec![…]` 造一个列表（第 5 章讲过），里面一件 `"apple"`。写了 `mut`，它才能被改（第 3 章讲过）。
+- 第 4 行，`push_bread(&mut cart)`：把 `cart` 可变地借给函数去改。`&mut` 的意思是“借去改”。改完以后，`cart` 还归 `main`。
+- 第 5 行，`let view = &cart`：`&` 的意思是“借去看”。`view` 能读 `cart`，不能改它。第 6 行打印 `view` 看到的件数，是 `2`。
+- 第 7 行，`let taken = cart`：没有 `&`，是把整个值交出去。从此这个列表归 `taken`（拿走它的那个），`cart` 这个名字不能再用了。第 8 行打印 `taken` 的件数，也是 `2`。
+- 第 5 行借出去的 `view`，怎么第 7 行就能把 `cart` 送人？因为 `view` 最后一次用是第 6 行。借出来的东西，用到最后一回就不算借着了（第 7 章讲过这个规矩）。第 7 行没有人借着 `cart`，才能交出去。
+- 第 10 行，`push_bread` 收的是 `&mut Vec<String>`，所以它能往里面加东西。
+
+想亲眼看“交出去以后再用 `cart`”会怎样：在第 8 行后面加一行 `println!("{}", cart.len());`，再运行一次。编译器报 `E0382`（第 7 章讲过），`borrow of moved value`，意思是“用了已经交出去的值”。看完把那一行删掉。
+
+本章开头那个 `Cart` 类也是这个道理。`add` 的第一个参数写 `&mut self`，就是“借去改”。调用前写 `let mut cart`，就是先说好“它会被改”。
+
+### 四个习惯，一张表
+
+| JavaScript 里的习惯 | Rust 里的规矩 | 一句话记住 |
+|---|---|---|
+| 函数不写类型 | 参数、返回值、字段都写类型 | 传错东西，编译时就拦下 |
+| 到处用 `null` | `Option`：`Some(值)` 或 `None` | 用之前先分清有没有 |
+| 出错就 `throw` | 交回 `Result`，用 `?` 往上传 | 会不会失败，写在返回类型里 |
+| 对象想怎么改就怎么改 | 先想清楚数据归谁 | 借去看写 `&`，借去改写 `&mut`，交出去就直接给 |
+
+回到搬家的比方。对照表告诉你东西放在哪儿。这张表告诉你新家的规矩。两样都记住了，翻出来的代码才能一次比一次少撞墙。
+
 ***
 
 ## 案例研究
@@ -444,6 +641,225 @@ fn main() {
 - `data[i] + data[i + 1] + data[i + 2]` 加的是 JavaScript 的数字，三个 255 相加也不在话下。在 Rust 里这些字节是 `u8`，最大只能装到 255：如果直接按 `u8` 相加，三个数加起来一旦超过 255 就溢出，调试构建里程序会当场停下（panic）（第 3 章讲过）。所以先用 `u16::from` 把每个字节加宽，算完再用 `as u8` 变回一个字节。JavaScript 做的是小数除法，所以 `average` 可能带小数；存进 `Uint8ClampedArray` 时它会被四舍五入，正好卡在两个整数中间的，取偶数那一个。Rust 对整数用 `/`，直接把小数部分砍掉。比如红、绿、蓝加起来是 254，平均值约是 84.67：JavaScript 存进去的是 85，Rust 得到的是 84。
 - 每个 `pixels[i]` 在运行时都会检查下标，下标不对就会 panic（第 5 章讲过）；这个循环算不出错的下标。用不到 `x` 和 `y` 的时候，可以把两层循环去掉：`pixels.chunks_exact_mut(4)` 每次借出四个字节，也就是一个像素。这样连下标都没有了，也就没有下标可以算错。别想当然地认为会变快：用 `cargo run --release` 在你自己的图片上量一量。要让这样的循环在网页里运行，可以把它编译成 WebAssembly，再从 JavaScript 里调用它（第 14 章讲过）。
 
+## 进阶：照着 JavaScript 直译，最常撞的三个错
+
+前面“迁移不是一句一句照着翻”那一节讲的是四个习惯。这一节换个角度看同一件事。真照着 JavaScript 的写法一句一句翻过来，最先撞上的是哪三堵墙？下面三个，几乎人人都会撞一次。看报错还是只看三处（第 2 章讲过）：`error:` 那一行是结论，`-->` 那一行是地点。第三处是代码下面的箭头，它指出位置。
+
+下面三段是写错的代码，看它错在哪就行。想亲眼看报错，照这五步做：
+
+1. 把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。
+2. 找到 `hello` 项目（第 2 章建的）。在终端里输入 `cd hello`，进入它。找不到 `hello` 了，就在放项目的那个文件夹里运行 `cargo new hello`，再 `cd hello`。
+3. 在编辑器里点“文件 → 打开文件夹”，选 `hello`。再点开 `src` 里的 `main.rs`，把里面的内容全删掉，换成下面第一段代码。
+4. 在 `hello` 文件夹里的终端运行 `cargo run`，看报错。
+5. 看完把它换下来，再换下一段。
+
+代码里的中文注释都可以不打。第一行注释自己占一行，不打的话，报错里的行号各减 1。写在行末的注释不打，行号不变。下面说“代码第 N 行”，是把第一行注释算作第 1 行数的。“报错第 N 行”，是从 `error:` 那一行数起的。报错里的路径，书上是 `src/main.rs`。你的电脑是 Windows，显示的是 `src\main.rs`。斜杠反着，意思一样。
+
+### 错误一：把 null 的习惯带进来，把 Option 当成数字用
+
+JavaScript 里，一个可能“没有”的值拿到手就直接用。查不到时它是 `null`，照样能加 1。翻成 Rust 的人觉得 `price`（价格）是个数字，就把类型写成了 `i32`：
+
+```rust,ignore
+// Rust —— ❌ 照 JavaScript 的习惯：先拿到 price，再当数字用
+fn find_price(name: &str) -> Option<i32> {
+    if name == "apple" { Some(4) } else { None }
+}
+
+fn main() {
+    let price: i32 = find_price("pear");     // 想当数字用
+    println!("{}", price + 1);               // 想打印 1
+}
+```
+
+编译器报的错，只留重要的几行：
+
+```text
+error[E0308]: mismatched types
+ --> src/main.rs:7:22
+  |
+7 |     let price: i32 = find_price("pear");
+  |                ---   ^^^^^^^^^^^^^^^^^^ expected `i32`, found `Option<i32>`
+  |
+  = note: expected type `i32`
+             found enum `Option<i32>`
+```
+
+按三处来看：
+
+- **结论**（报错第 1 行）：`E0308`，`mismatched types`，类型对不上。
+- **地点**（报错第 2 行）：代码第 7 行、第 22 个字符，空格也算。第 7 行就是 `let price: i32 = …` 那一行。第 22 个字符正是 `find_price` 的开头。
+- **箭头**（报错第 4、5 行）：出错的那一行被原样摘出来。`---` 指着 `i32`，说“这是你要的”。`^^^^` 指着 `find_price("pear")`，说“这是你给的”。右边一句是 `expected i32, found Option<i32>`：要的是 `i32`，给的是 `Option<i32>`。
+
+报错第 7、8 行是 `note`（备注），把同一件事又说了一遍。要的类型是 `i32`，给的是 `Option<i32>` 这个枚举。再往下的几行帮助现在不用看。
+
+为什么错：`find_price` 查不到时交回 `None`，查到时交回 `Some(4)`。它交回来的永远是一个盒子，不是盒子里的数字。写 `let price: i32` 等于说“这里放一个整数”。可交来的是一个盒子，对不上。JavaScript 的 `price` 查不到时是 `null`，照样能加 1。Rust 不许。
+
+不写 `: i32` 的话，错会挪到下一行的 `price + 1`，编号变成 `E0369`（第 6 章见过）。两处说的是同一件事：`Option` 不是数字。
+
+怎样改：先分清有没有，再当数字用。
+
+```rust
+// Rust —— ✅ 先分清有没有，再当数字用
+fn find_price(name: &str) -> Option<i32> {
+    if name == "apple" { Some(4) } else { None }
+}
+
+fn main() {
+    match find_price("pear") {
+        Some(price) => println!("costs {}", price + 1),   // 有：拿出里面的数来用
+        None => println!("no such item"),                 // 没有：照你事先想好的办法办
+    }
+    println!("{}", find_price("pear").unwrap_or(0) + 1);  // 1 —— 只想给个默认值，就写 unwrap_or
+}
+```
+
+上面这段 Rust 代码做的事：`match` 把盒子打开，分两种情况（第 6 章讲过）。是 `Some(price)`，就把里面的数交给 `price`，打印 `costs`（花费）和价格加 1。是 `None`，就打印 `no such item`（没有这件商品）。这次查的是梨，所以先打印 `no such item`。
+
+最后一行是另一种办法。`unwrap_or(0)` 的意思是“盒子里有数就用它，空着就用 0”，相当于 JavaScript 的 `?? 0`。`0 + 1` 得 `1`，所以最后打印 `1`。两种办法都行。`unwrap_or` 是你事先决定“没有就当 0”。`match` 是两种情况各办各的事。
+
+### 错误二：在循环里攒出来的结果，想用闭包交出去
+
+JavaScript 里有一个常见写法。函数里攒一个结果，再交出一个箭头函数，让外面的人随时来读它。被交出的函数记得 `total`，`total` 就一直活着。
+
+```js
+// JavaScript —— 函数交出一个箭头函数，它记得 total
+function makeReport() {
+  let total = 0;
+  for (const n of [1, 2, 3]) total += n;
+  return () => total;           // 交出的函数记得 total，total 一直活着
+}
+const report = makeReport();
+console.log(report());          // 6
+```
+
+上面这段 JavaScript 代码做的事：`makeReport` 是“造一个汇报函数”。它先把 1、2、3 加进 `total`。`total` 就是“合计”。然后交出一个箭头函数 `() => total`。这个函数记得 `total`。`report()` 调用它，打印 `6`。
+
+照着 `return () => total` 这一句直译，Rust 写成 `|| total`：
+
+```rust,ignore
+// Rust —— ❌ total 是在循环里一点点攒出来的；交出去的闭包却只是借用了它
+fn make_report() -> impl Fn() -> i32 {
+    let mut total = 0;
+    for n in [1, 2, 3] {
+        total += n;
+    }
+    || total
+}
+fn main() {
+    let report = make_report();
+    println!("{}", report());     // 想打印 6
+}
+```
+
+先看懂这段代码。第 2 行的 `-> impl Fn() -> i32` 的意思是“交回一个闭包”。这个闭包不收参数，交出一个 `i32`（第 12 章讲过）。两个 `->`：第一个说函数交回什么，第二个说那个闭包交回什么。第 3 到 6 行是循环。`total += n` 把每个数加进 `total`（第 4 章讲过）。第 7 行的 `|| total` 就是交出去的闭包。
+
+编译器报的错，只留重要的几行，中间省了几行：
+
+```text
+error[E0373]: closure may outlive the current function, but it borrows `total`, which is owned by the current function
+ --> src/main.rs:7:5
+  |
+7 |     || total
+  |     ^^ ----- `total` is borrowed here
+  |     |
+  |     may outlive borrowed value `total`
+help: to force the closure to take ownership of `total` (and any other referenced variables), use the `move` keyword
+```
+
+按三处来看：
+
+- **结论**（报错第 1 行）：`E0373`。闭包可能比当前这个函数活得久，可它只是借用了 `total`，而 `total` 归当前这个函数所有。`closure` 是闭包，`outlive` 是“活得比……久”，`borrows` 是“借用”，`owned by` 是“归……所有”。
+- **地点**（报错第 2 行）：代码第 7 行、第 5 个字符，空格也算。正是 `|| total` 开头的那两条竖线，也就是这个闭包。
+- **箭头**（报错第 4 到 7 行）：`^^` 指着 `||`。`-----` 指着 `total`，旁边说“`total` 是在这里被借用的”。报错第 6 行那根竖线不是边框。它从 `^^` 底下画下来，连到报错第 7 行那句话。那句话是 `may outlive borrowed value total`，“可能比借来的值活得更久”，说的是这个闭包。
+
+报错最后一行是 `help`（帮助），把办法直接说了。意思是：想让闭包把 `total` 变成自己的（还有它用到的别的变量），用 `move` 这个关键字。
+
+为什么错：`total` 是在 `make_report` 里造出来、在循环里攒出来的。函数一结束，它就没了。可闭包被交出去，还要继续活着，还要读 `total`。借来的东西不能跟着闭包出函数（第 12 章讲过）。JavaScript 没有这个规矩：闭包记得 `total`，`total` 就一直活着。
+
+怎样改：闭包前面加上 `move`。`total` 就归闭包自己所有，跟着闭包一起离开函数。
+
+```rust
+// Rust —— ✅ 加上 move：total 归闭包所有，跟着闭包一起离开函数
+fn make_report() -> impl Fn() -> i32 {
+    let mut total = 0;
+    for n in [1, 2, 3] {
+        total += n;
+    }
+    move || total
+}
+fn main() {
+    let report = make_report();
+    println!("{}", report());     // 6
+}
+```
+
+上面这段 Rust 代码做的事：只改了一处，第 7 行多了 `move`。`move` 让闭包把用到的 `total` 变成自己的（第 12 章讲过）。函数结束，`total` 跟着闭包活着。`report()` 调用它，交出 `6`。
+
+再说一句“迁移不是照着翻”。交出闭包只是 JavaScript 里一种顺手的写法。这个例子更直接的办法是：循环攒完，直接把 `total` 交出去。先想清楚数据归谁，常常连闭包都不用交。
+
+### 错误三：用 == 比较两个结构体
+
+JavaScript 里，两个对象用 `===` 比的是“是不是同一个对象”。`===` 是 JavaScript 的“相等”写法，相当于 Rust 的 `==`。只要不是同一个，内容一模一样，结果也是 `false`（第 10 章讲过）。所以在 JavaScript 里要比内容，得一个字段一个字段地比。Rust 更进一步：你自己写的结构体，连 `==` 都不让写。要比内容，得先给它贴一张清单。很多人不知道这一条，顺手写 `a == b`：
+
+```rust,ignore
+// Rust —— ❌ 用 == 比较两个结构体
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+fn main() {
+    let a = Point { x: 1, y: 2 };
+    let b = Point { x: 1, y: 2 };
+    println!("{}", a == b);      // 想打印 true
+}
+```
+
+编译器报的错，只留重要的几行。中间省了几行：接着给 `a`、`b` 标类型 `Point` 的两行，和指着第 2 行 `struct Point` 的几行。
+
+```text
+error[E0369]: binary operation `==` cannot be applied to type `Point`
+  --> src/main.rs:10:22
+   |
+10 |     println!("{}", a == b);
+   |                    - ^^ - Point
+note: an implementation of `PartialEq` might be missing for `Point`
+help: consider annotating `Point` with `#[derive(PartialEq)]`
+```
+
+按三处来看：
+
+- **结论**（报错第 1 行）：`E0369`。`==` 这个运算不能用在 `Point` 这种类型上。`binary operation` 是“二元运算”，两边各放一个值的运算。
+- **地点**（报错第 2 行）：代码第 10 行、第 22 个字符。第 10 行是 `println!` 那一行。第 22 个字符正是 `==` 的开头。
+- **箭头**（报错第 4、5 行）：`-` 指着 `a`，`^^` 指着 `==`，`-` 指着 `b`。旁边的 `Point` 说的是 `a` 和 `b` 的类型。
+
+报错第 6、7 行是一条 `note`（备注）、一条 `help`（帮助），把办法都说了。第 6 行的意思是：`Point` 可能缺了一个 `PartialEq` 的实现。第 7 行的意思是：考虑给 `Point` 标上 `#[derive(PartialEq)]`。
+
+为什么错：`==` 不会自己知道怎么比两个结构体。要比，`Point` 得先会做一件事：比里面的内容，`x` 对 `x`，`y` 对 `y`，都一样才相等。这件事是一张能力清单，叫 `PartialEq`（第 10 章讲过）。你的结构体没实现它，`==` 就用不了。
+
+怎样改：在 `struct Point` 上面加一行 `#[derive(PartialEq)]`。`derive` 的意思是“编译器替你写”（案例 2 的名词表里叫派生宏）。你一标，它就替你把“一个字段一个字段地比”的代码写出来。
+
+```rust
+// Rust —— ✅ 写上 #[derive(PartialEq)]：编译器替你把 == 的判断写出来
+#[derive(PartialEq)]
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+fn main() {
+    let a = Point { x: 1, y: 2 };
+    let b = Point { x: 1, y: 2 };
+    println!("{} {}", a == b, a == Point { x: 1, y: 3 });   // true false
+}
+```
+
+上面这段 Rust 代码做的事：第 2 行是 `#[derive(PartialEq)]`。有了它，`Point` 就能比内容了：`x` 和 `x` 比，`y` 和 `y` 比，都相等才相等。`a` 和 `b` 两个字段都一样，`a == b` 是 `true`。`Point { x: 1, y: 3 }` 的 `y` 不一样，得 `false`。所以打印 `true false`。
+
+这和 JavaScript 正好反过来。JavaScript 里两个不同的对象用 `===` 比，永远是 `false`，哪怕内容一模一样。
+
+三个错，三个根：把 `Option` 当数字，把借来的东西带出函数，拿没学过比较的类型去比。每一个都是 JavaScript 的习惯在 Rust 里撞了墙。撞了不怕：先看报错的三处，再回到“迁移不是一句一句照着翻”那一节的表里找规矩。
+
 ---
 
 ## 练习
@@ -483,6 +899,155 @@ fn main() {
 ```
 
 **关键要点**：一个新的类型只要实现了这个 trait，就和别的类型站到了一起；其他地方什么都不用改。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：把一段算总价的 JavaScript 翻成 Rust</strong>（点击展开）</summary>
+
+**挑战**：下面这段 JavaScript 带着两个老习惯：没有就是 `null`，不是数字就 `throw`。把它翻成 Rust。查单价的函数交回 `Option`，算总价的函数交回 `Result`，两种失败都要有自己的着落。
+
+```js
+// JavaScript —— 查单价，没有就给 null；数量不是数字就 throw
+function priceOf(name) {
+  if (name === "apple") return 4;
+  return null;                      // 没有这件商品
+}
+function total(name, countText) {
+  const count = Number(countText);
+  if (Number.isNaN(count)) throw new Error("not a number");
+  return priceOf(name) * count;     // 没有这件商品时，null * count 得 0
+}
+console.log(total("pear", "3"));    // 0 —— 悄悄算出一个错的数，没人提醒
+console.log(total("apple", "3"));   // 12
+```
+
+上面这段 JavaScript 代码做的事：`priceOf`（查单价）查一样商品一件多少钱。`total`（总价）把数量的文字变成数字，再乘上单价。商品是梨时 `priceOf` 交回 `null`，`null * 3` 得 `0`，没人提醒。数量是 `"x"` 时它 `throw`。
+
+1. 看一眼终端的提示符。它的最后要是某个项目的名字，比如 `hello`，先输入 `cd ..`，回到上一级文件夹。然后用 `cargo new shop` 创建项目，再 `cd shop` 进入它。下面的命令都在这个窗口里运行。
+2. 抄代码之前，把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。
+3. 在编辑器里点“文件 → 打开文件夹”，选 `shop`。再点开 `src` 里的 `main.rs`，把里面的内容全删掉，换成下面的骨架。
+4. 骨架里 `price_of` 是现成的。`total` 里有两处 `/*  */` 是留给你的空位。把 `/*`、`*/` 连同中间的空格整个删掉，把代码写在原来的地方。中文注释可以不打。
+
+```rust,ignore
+fn price_of(name: &str) -> Option<i32> {
+    if name == "apple" { Some(4) } else { None }
+}
+fn total(name: &str, count_text: &str) -> Result<i32, String> {
+    let count = count_text.parse::<i32>().map_err(|_| String::from("not a number"))?;
+    // (1) 调用 price_of(name)。没有这件商品，就用 ok_or 把 None 变成说明是 "no such item" 的 Err，再用 ? 交回去
+    let price = /*  */;
+    /* (2) */        // 把 price 乘以 count，装进 Ok(…) 交回去。这一行不加分号
+}
+fn main() {
+    println!("{:?} {:?} {:?}", total("apple", "3"), total("pear", "3"), total("apple", "x"));
+}
+```
+
+先认识几样东西，一样一条：
+
+- `count_text` 是“数量的文字”，比如 `"3"`。`price` 是“一件的价钱”。
+- 骨架第 5 行是现成的。`parse` 把文字变成数字。变不成，就把说明换成一句话，`?` 把它原样往回交（第 9 章讲过）。
+- `main` 那一行会调用三次 `total`。翻对了的话，依次打印 `Ok(12)`、`Err("no such item")`、`Err("not a number")`。`no such item` 是“没有这件商品”，`not a number` 是“不是数字”。
+
+5. 提示，分两处：
+   - **(1)** 这一格要写一整句，结尾是 `?`。分号已经在空位的外面，不用再打。想想第 9 章“用一个表达式处理 `Result`”那一节讲的 `ok_or`。它把 `None` 换成一个带说明的 `Err`。这里照着它写：先调用 `price_of(name)`，再用 `ok_or` 接上，说明是一段文字 `String::from("no such item")`。最后加 `?`。`?` 不造 `Err`，它只把 `Err` 原样往回交。这一行自己写，写完对照参考答案。
+   - **(2)** 写 `Ok(price * count)`。`Ok(…)` 是把结果装进盒子交回去（第 9 章讲过）。这一行在函数的最后，不加分号。加了分号，函数就没有交回值了。编译器报 `E0308`，说“要的是 `Result`，找到的是 `()`”（第 4 章见过）。
+6. 运行 `cargo run`，对照上面说的三样输出。
+7. 再想一想：把 (1) 那一行最后的 `?` 删掉，再运行一次。编译器报什么？看完把 `?` 加回去。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+// Rust —— 答案：price_of 交回 Option，total 交回 Result，? 把 Err 原样往上传
+fn price_of(name: &str) -> Option<i32> {
+    if name == "apple" { Some(4) } else { None }
+}
+fn total(name: &str, count_text: &str) -> Result<i32, String> {
+    let count = count_text.parse::<i32>().map_err(|_| String::from("not a number"))?;
+    let price = price_of(name).ok_or(String::from("no such item"))?;
+    Ok(price * count)
+}
+fn main() {
+    println!("{:?} {:?} {:?}", total("apple", "3"), total("pear", "3"), total("apple", "x"));   // Ok(12) Err("no such item") Err("not a number")
+}
+```
+
+第 7 步：删掉 `?`，`price` 就成了一个 `Result`，不再是数字。下一行 `price * count` 编译不过，编号 `E0369`，意思是 `Result` 不能和整数相乘。`?` 的用处就在这。有它，`Err` 才会原样往回交，`Ok` 里的数才会交到 `price` 手上。
+
+**关键要点**：`null` 翻成 `None`，`throw` 翻成 `Err`。`ok_or` 把“没有”变成带说明的 `Err`，`?` 把 `Err` 原样往回交。翻完以后，两种失败都有了着落，不会再悄悄算出 `0`。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：三段直译的代码，各修一处</strong>（点击展开）</summary>
+
+**挑战**：下面三个小程序都是照着 JavaScript 的习惯直译过来的，各有一处错。错的地方旁边留了一个 `/*  */` 空位，把对的写法填进去，让每段都能编译，打印出注释里写的结果。
+
+1. 看一眼提示符。它的最后要是某个项目的名字，比如 `shop`，先输入 `cd ..`。然后用 `cargo new fix` 创建项目，再 `cd fix` 进入它。输入法保持在英文。
+2. 在编辑器里点“文件 → 打开文件夹”，选 `fix`。再点开 `src` 里的 `main.rs`。
+3. 下面三段各是一个完整的程序。每段有一处 `/*  */` 空位：把 `/*`、`*/` 连同中间的空格整个删掉，把代码写在原来的地方。`usize` 是数个数用的整数，`len()` 交回的就是它（第 3 章讲过）。中文注释可以不打。
+
+第一段：把 `Option` 当数字用。`age_of` 是“查年龄”，`next year` 是“明年”。注释掉的那一行就是直译出来的错法。空位 (1) 填对的写法。
+
+```rust,ignore
+fn age_of(name: &str) -> Option<i32> {
+    if name == "Ada" { Some(36) } else { None }
+}
+fn main() {
+    // let age: i32 = age_of("Bob");        // ❌ age_of 交回的是 Option，不是数字
+    let age = /*  */;                        // (1) 没有这个人的记录，就当 0 岁
+    println!("next year: {}", age + 1);      // next year: 1
+}
+```
+
+第二段：在循环里攒出一个列表，想用闭包交出去。`hits` 是“记下的那些数”，`count` 是“数一数”。`impl Fn() -> usize` 的意思是“交回一个闭包，它不收参数，交出一个 `usize`”（第 12 章讲过）。
+
+```rust,ignore
+fn make_counter() -> impl Fn() -> usize {
+    let mut hits = Vec::new();
+    for n in [10, 20, 30, 7] {
+        if n > 8 { hits.push(n); }           // 比 8 大的记一笔
+    }
+    /*  */        // (2) 交出一个闭包：调用时交出 hits 里有几样东西。记得让它把 hits 带走。这一行不加分号
+}
+fn main() {
+    let count = make_counter();
+    println!("{}", count());     // 3
+}
+```
+
+第三段：用 `==` 比较两个结构体。`Cart` 就是本章开头那个购物车，这里只留了 `user` 一项。
+
+```rust,ignore
+/*  */              // (3) 告诉编译器：Cart 可以用 == 比较
+struct Cart {
+    user: String,
+}
+fn main() {
+    let a = Cart { user: String::from("Ada") };
+    let b = Cart { user: String::from("Ada") };
+    println!("{} {}", a == b, a == Cart { user: String::from("Grace") });   // true false
+}
+```
+
+4. 提示，分三处：
+   - **(1)** 写 `age_of("Bob").unwrap_or(0)`。分号已经在空位的外面，不用再打。`unwrap_or` 是“盒子里有就用，空着就用你给的值”（第 6 章讲过）。
+   - **(2)** 想想前面“最常撞的三个错”的错误二，改的时候在 `||` 前面加了哪个词。闭包本身是 `|| hits.len()`。这一行在函数的最后，不加分号。加了分号，函数就没有交回闭包。编译器报 `E0277`，说“要的是一个 `Fn()` 闭包，找到的是 `()`”（第 10 章见过）。这一行自己写，写完对照参考答案。
+   - **(3)** 写 `#[derive(PartialEq)]`。它要单独占一行，紧贴在 `struct Cart` 的上面。
+5. 把 `src/main.rs` 换成第一段，填好空位，运行 `cargo run`，对照注释里的输出。再换第二段、第三段。三段都填对的话，依次打印 `next year: 1`、`3`、`true false`。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+(1) 那里填 `age_of("Bob").unwrap_or(0)`。(2) 那里填 `move || hits.len()`。(3) 那里填 `#[derive(PartialEq)]`。
+
+第 (2) 段要是漏了 `move`，报的是 `E0373`，和错误二一模一样。第 (3) 段要是漏了 `#[derive(PartialEq)]`，报的是 `E0369`，和错误三一模一样。第 (1) 段的空位要是填错了，写成 `age_of("Bob")`，漏了后面的 `.unwrap_or(0)`，下一行的 `age + 1` 编译不过。报的也是 `E0369`，和错误一说的“不写 `: i32`”那种情况一样。
+
+**关键要点**：三个错是同一个根：照着 JavaScript 的写法直接翻。改法也是这一章反复说的三样。先分清有没有。想清楚数据归谁。要比，就先声明会比。
 
 </details>
 </details>
