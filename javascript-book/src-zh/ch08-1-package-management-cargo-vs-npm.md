@@ -176,6 +176,114 @@ Rust 这段的不同：先声明一个结构体（struct）`User`，写明有三
 
 `#[derive(Serialize, Deserialize)]` 就是 `derive` 这个 feature 换来的东西：编译器替你写出 JSON 和 `User` 之间互相转换的代码。JavaScript 什么都没声明，所以数据的形状不对，要等到运行时（程序真正跑起来的时候）才发现；这里 `from_str` 会立刻返回一个 `Err`。想处理“任意 JSON”，就把它解析成 `serde_json::Value`。
 
+### 进阶：`cargo add` 打印的那几行是什么意思
+
+“动手试试”那一节让你运行了两条 `cargo add`。屏幕上刷出来的不是一行，是十几行英文。这一节告诉你它们各是什么意思。想亲眼看一遍，就在你运行那两条命令的那个项目里再各运行一次。它可以是第 2 章的 `hello` 项目，也可以是你自己的项目。多运行一次没有坏处。
+
+> **📖 名词解释**（这一节的词）
+> - **crates.io**：一个网站。别人写好的 crate 都放在那里，给大家下载。npm 的包放在一个叫 npm 注册表的网站里，crate 就放在 crates.io 上。
+> - **index（索引）**：crates.io 上的一张总表。每个 crate 有哪几个版本，都记在上面。cargo 想知道一个 crate 最新的版本号，先去查这张表。这里的 index 不是文件夹。
+
+先约定一件事。下面的屏幕输出里，花了几秒、你的文件夹路径，都用 `…` 代替。crate 的版本号是作者当时屏幕上的，你的可能不同。第一条命令，和它打出来的字：
+
+```bash
+$ cargo add serde_json
+    Updating crates.io index
+      Adding serde_json v1.0.158 to dependencies
+             Features:
+             + std
+             - alloc
+             …
+    Updating crates.io index
+     Locking 11 packages to highest Rust 1.100.1 compatible versions
+```
+
+`…` 那里省略了六行。每一行都是一个 feature 的名字，前面都带着 `-`。`Updating crates.io index` 在这条命令的输出里出现了两次。出现两次是正常的，后一次紧挨着 `Locking` 那行。`Locking 11 packages to highest Rust 1.100.1 compatible versions` 的意思是“给 11 个 crate 各挑一个最高的版本”。范围是 Rust 1.100.1 能用的那些。`1.100.1` 是作者电脑上 Rust 的版本。`11` 跟你的电脑有关，都可能和你的不同。
+
+第二条命令，和它的输出：
+
+```bash
+$ cargo add serde --features derive
+    Updating crates.io index
+      Adding serde v1.0.230 to dependencies
+             Features:
+             + derive
+             + serde_derive
+             …
+```
+
+两条命令的输出，都分成三样来看：
+
+- **`Updating crates.io index`**：去 crates.io 更新一遍总表。查这个 crate 现在最新的版本号。你的电脑要是设置了镜像网站，这一行写的是镜像的名字。镜像网站是把 crates.io 复制一份、放到离你近一些地方的网站。
+- **`Adding serde_json v1.0.158 to dependencies`**：把 `serde_json` 写进 `[dependencies]` 那张表。`v` 后面是查到的最新版本号。写成 `to dev-dependencies`，就是写进了 `[dev-dependencies]` 表。
+- **`Features:` 下面的清单**：列的是这个 crate 全部的 feature。前面是 `+` 的，这次会打开。前面是 `-` 的，关着。
+
+`serde_json` 那条命令没带 `--features`，打开的只有默认的 `std`。`serde` 那条带了 `--features derive`，所以 `derive` 的前面是 `+`。`serde_derive` 没被点名，前面也是 `+`，它是被 `derive` 连带打开的。
+
+第一条命令的最后还有一行 `Locking 11 packages …`。它的意思是：cargo 顺手把这次给每个 crate 选定的版本，记进了锁文件 `Cargo.lock`。前面说过 `cargo add` 只改 `Cargo.toml`。那句话说的是依赖清单：它不去下载，也不去编译。新一点的 cargo 还会顺手更新锁文件，就是这一行。锁文件就是前面比喻里的那张小票，后面“文件都放在哪里”那一节会讲它。没有新的 crate 要记，就没有这一行。`11` 个里已经包括了 `serde_derive` 和它要用的 `syn`。所以第二条命令只是打开了开关，后面没有这一行。记过版本的命令再运行一遍，也没有它。
+
+到这一步为止，cargo 没有下载 crate，也没有编译。用文件资源管理器打开项目文件夹看看。有 `Cargo.toml`，有 `Cargo.lock`。要是这个项目还一次都没运行过，就还没有 `target` 文件夹。下载和编译，要等到你运行 `cargo run` 的那一次。再用编辑器打开 `Cargo.toml`。`[dependencies]` 那张表现在是这样：
+
+```toml
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.158"
+```
+
+`serde` 那一行就是前面说的行内表。除了版本要求，它还多了一个 `features` 列表。列表里写着 `derive`，意思是“打开 `derive` 这个 feature”。
+
+### 进阶：第一次运行：`cargo run` 下载和编译了什么
+
+把“动手试试”那一节的 Rust 代码存进 `src/main.rs`，运行 `cargo run`。那段代码里的 `r#"…"#` 先说一下。它是 Rust 的一种字符串写法，叫原始字符串。`r#"` 和 `"#` 之间的内容原样当作文字，JSON 里的双引号不用另外处理。
+
+上一节说过，`cargo add` 没有下载，也没有编译。这两件事都留到了这一次。所以第一次运行，屏幕上会多出好多行。以前下载过这些 crate 的电脑，一行 `Downloaded` 都不会有。那些 crate 已经在电脑里了。下面是一个叫 `hello` 的项目打出来的：
+
+```bash
+$ cargo run
+ Downloading crates ...
+  Downloaded itoa v1.0.19
+  Downloaded zmij v1.0.23
+  …
+   Compiling proc-macro2 v1.0.113
+  …
+   Compiling hello v0.1.0 (…)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.96s
+     Running `target\debug\hello.exe`
+7 ADA true
+{"id":7,"name":"Ada","is_active":true}
+```
+
+第一个 `…` 省略了九行 `Downloaded`。第二个 `…` 省略了十行 `Compiling`。这些行的顺序是乱的，每次都可能不一样，不用管。括号里的 `…` 是项目所在的文件夹。你的项目叫别的名字，`hello` 那两处就是那个名字。输出的行分四种：
+
+- **`Downloading crates ...` 和 `Downloaded itoa v…`**：下载。把 crate 的源代码从网上拿到你的电脑上。一行一个 crate。
+- **`Compiling … v…`**：编译。也是一行一个 crate。编译一个 crate，就是把它翻成电脑能直接运行的指令。
+- **`Finished … in 5.96s`**：全部编译完成，一共用了几秒。
+- **`Running …`**：运行你的程序。Windows 上，它后面跟着的路径是 `target\debug\hello.exe`。macOS 和 Linux 上是 `target/debug/hello`。
+
+最后两行才是你的程序打印的。上面那么多行，都是 cargo 在做准备。你只加了两个 crate，下载下来的却有十一个。因为 `serde` 和 `serde_json` 自己也要用别的 crate。它们跟着一起来了。你的项目要靠它们。它们自己又要靠别的 crate。一层套一层。再运行一次 `cargo run`。这一次只有 `Finished` 和 `Running` 两行，后面还是那两行输出。上一次下载的、编译好的，cargo 都留着，没有东西要重新做，所以快。
+
+到底来了哪些 crate？`cargo tree` 能把它们列出来。`tree` 是“树”。它把“谁用了谁”画成一棵树：
+
+```bash
+$ cargo tree --depth 2
+hello v0.1.0 (…)
+├── serde v1.0.230
+│   ├── serde_core v1.0.230
+│   └── serde_derive v1.0.230 (proc-macro)
+└── serde_json v1.0.158
+    ├── itoa v1.0.19
+    ├── memchr v2.8.4
+    ├── serde_core v1.0.230
+    └── zmij v1.0.23
+```
+
+`--depth 2` 让它从 `hello` 往下只画两层。`depth` 是“深度”。去掉它，就是整棵树。整棵树里有的 crate 后面带着 `(*)`。那表示它上面已经画过了。读这棵树的办法：
+
+- 最上面一行 `hello` 是你的项目。从它往下分出两枝，正是你加的两个 crate：`serde` 和 `serde_json`。
+- 每枝再往外长，长出它们各自要用的 crate。`serde_core` 两枝里都有。它只有一个，只是画了两处。
+
+`serde` 下面挂着的 `serde_derive`，是 `derive` 这个 feature 带来的。不开这个 feature，就没有这一枝。它后面标着 `proc-macro`。那是一种“会写代码的代码”，第 12.1 章会讲。`#[derive(Serialize, Deserialize)]` 要编译器替你写的那部分代码，就是它写的。下载来的 crate 放在你电脑的哪里，编译出来的东西放在项目的哪里，下一节就讲。
+
 ### 文件都放在哪里：`node_modules`、`target/` 和 `Cargo.lock`
 
 > **📖 名词解释**（这一节的词）
@@ -238,6 +346,113 @@ npm 脚本可以按名字直接调用开发依赖的可执行程序（`eslint`�
 
 `npx create-vite my-app`（`create-vite` 是一个用来生成网页项目初始文件的工具）把一个包里的程序运行一次，`package.json` 保持不变；遇到项目里没有的包，`npx` 会先问你要不要下载。Cargo 没有内置的对应命令。最接近的是 `cargo install --locked bacon`（`bacon` 是一个你改代码时自动反复检查代码的工具），它其实对应的是 `npm install -g typescript`（`-g` 表示“全局安装”）：`--locked` 让这次构建严格按 bacon 自己的 `Cargo.lock` 里记的版本来；它从源代码把工具编译出来，比 npm 的下载慢，然后把它放进 `~/.cargo/bin`，所有项目都能用。只想运行一次某个东西，就把它的仓库克隆（clone，复制一份到你的电脑上）下来，在那里面用 `cargo run`。
 
+### 进阶：只给测试用的依赖：`[dev-dependencies]` 和测试
+
+两张清单里都有一栏“只在开发时用”的依赖：npm 的 `devDependencies`，Cargo 的 `[dev-dependencies]`。它最常见的用处是测试。这一节用一个例子讲清楚。
+
+> **📖 名词解释**（这一节的词）
+> - **测试（test）**：一小段专门的代码。它不参与程序的正常工作，只负责检查另一段代码算得对不对。
+> - **断言（assertion）**：测试里的一句“我断定这件事成立”。比如“结果必须等于 950”。断言不成立，测试就失败。
+
+先看 JavaScript 这边。npm 这边要装一个测试工具当开发依赖，比如 `npm install --save-dev vitest`。`vitest` 就是一个测试工具。下面的内容存进 `total.test.js`：
+
+```js
+// JavaScript —— vitest 测试：测试工具 vitest 是一个开发依赖
+import { test, expect } from "vitest";
+function total(prices) {
+  let sum = 0;
+  for (const price of prices) {
+    sum += price;
+  }
+  return sum;
+}
+test("三件商品的总价", () => {
+  expect(total([300, 250, 400])).toBe(950);
+});
+```
+
+上面这段 JavaScript 代码做的事：第一行从 `vitest` 这个包里拿来两个函数。一个是 `test`，一个是 `expect`。`total` 是“总价”，它是要检查的函数。它把一列价格加起来。`for` 循环每转一圈，把一件商品的价格加到 `sum` 上。最后三行登记了一个测试。名字是引号里的那句。要做的事写在后面那个箭头函数里：算出总价，再用 `expect(…).toBe(950)` 断言“结果是 950”。
+
+Rust 这边，不用另外装测试工具。`cargo test` 是自带的命令，它把项目里所有的测试运行一遍，再报告哪些通过、哪些失败。测试写在被检查的函数旁边，同一个文件里。先新建一个项目，叫 `shop`。看一眼终端的提示符。它的最后要是别的项目的名字，先输入 `cd ..`，回到上一级文件夹。然后一行一条地输入：
+
+```bash
+$ cargo new shop
+$ cd shop
+```
+
+抄代码之前，把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。用编辑器打开 `shop` 项目的 `src/main.rs`，把内容整个换成下面这段：
+
+```rust
+// Rust —— 把一列价格加起来
+fn total(prices: &[u32]) -> u32 {
+    let mut sum = 0;
+    for price in prices {
+        sum += price;
+    }
+    sum
+}
+
+fn main() {
+    println!("{}", total(&[300, 250, 400]));   // 950
+}
+```
+
+逐行说明。行号把第一行注释算了进去。第 2 行到第 8 行是函数 `total`。它收一段借来的 `u32` 列表，也就是一个切片，第 7 章讲过。`sum` 是“总和”。循环每转一圈，把一件商品的价格加到 `sum` 上。第 7 行只有一个 `sum`，后面不写分号。这是第 4 章“代码也能算出一个值”那一节说的写法：`total` 把 `sum` 交出去。第 11 行调用 `total`，打印 `950`。有些 crate 能让测试写得更顺手，`pretty_assertions` 就是，它是这一节要加的测试工具。断言不成立时，它把等号两边到底哪里不一样，用颜色标出来。前面说过开发依赖里放“测试工具和代码检查工具”。Rust 的格式化工具和代码检查工具跟着工具链装，不用加。像 npm 的 `--save-dev` 一样，用 `--dev` 把它加进开发依赖：
+
+```bash
+$ cargo add --dev pretty_assertions
+```
+
+屏幕上有好几行英文。找到 `Adding pretty_assertions v1.4.1 to dev-dependencies` 这一行就对了。注意是 `to dev-dependencies`。它写进的是 `[dev-dependencies]` 那张表，不是 `[dependencies]`。然后把下面这段接在 `src/main.rs` 的最后。中间空一行：
+
+```rust,ignore
+// Rust —— 加在 src/main.rs 的最后：一个测试
+#[cfg(test)]
+mod tests {
+    use super::total;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn total_adds_up_three_prices() {
+        assert_eq!(total(&[300, 250, 400]), 950);
+    }
+}
+```
+
+这段里有几样新东西。先当固定写法，照着抄就行，第 14.1 章会细讲：
+
+- `#[cfg(test)]`：贴在模块头上的一张标签，带着一个条件。意思是“只在编译测试的时候才带上这个模块”。平时 `cargo run`，这个模块里的代码一行也不存在。
+- `mod tests { … }`：一个专门放测试的小模块。模块第 8 章讲过。里面两行 `use`，一行用 `super`（“上一层”）把 `total` 拿进来。另一行从 `pretty_assertions` 拿来一个更好用的 `assert_eq`。Rust 本来就自带一个 `assert_eq!`。有了这一行，模块里的 `assert_eq!` 用的就是 `pretty_assertions` 的那个。
+- `#[test]`：贴在函数头上的标签，意思是“这是一个测试”。
+- `assert_eq!(a, b)`：断言 `a` 和 `b` 相等。它相当于 JavaScript 那边的 `expect(a).toBe(b)`。
+
+现在运行两条命令，比较一下它们的输出。每条命令都省略了开头和结尾的几行：`Finished`、`Downloading`、`Running`。`Compiling` 各行的顺序可能和书上不同，不用管。
+
+```bash
+$ cargo build
+   Compiling shop v0.1.0 (…)
+$ cargo test
+   Compiling yansi v1.0.1
+   Compiling diff v0.1.13
+   Compiling pretty_assertions v1.4.1
+   Compiling shop v0.1.0 (…)
+
+running 1 test
+test tests::total_adds_up_three_prices ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+从这两段输出能看出三件事：
+
+- **`cargo build` 没有碰 `pretty_assertions`。** 第一段输出里只有 `shop` 一行 `Compiling`。`cargo build` 只编译你的程序，不带开发依赖。
+- **`cargo test` 才把它们编译进来。** 第二段里多出三行 `Compiling`。`diff` 和 `yansi` 是 `pretty_assertions` 自己要用的两个 crate。它们跟着一起来了。
+- **测试通过了。** `running 1 test` 是“运行 1 个测试”。`ok` 是“通过”。最后一行的 `1 passed; 0 failed` 是“1 个通过，0 个失败”。
+
+开发依赖就是这样：只在编译测试时才带上。所以有一条规则。只有测试才用的 crate，放进 `[dev-dependencies]`。程序本身要用的 crate，必须放进 `[dependencies]`。
+
+放反了会怎样？亲手试一下。把 `use pretty_assertions::assert_eq;` 这一行挪到文件最上面，也就是 `fn total` 的前面。运行 `cargo run`：报错，说找不到 `pretty_assertions`，因为编译程序时不带开发依赖。报错里还有一行帮助，让你运行 `cargo add pretty_assertions`。别照做。你已经加过了，只是加在了 `[dev-dependencies]` 表里。照做的话，`[dependencies]` 里会再多一行，`cargo run` 就过了，这一课却看不到了。再运行 `cargo test`：测试照样通过，只多一条以 `warning:` 开头的提醒，说这一行 `use` 没用上。报错长什么样，这一章后面的“进阶：这一章常见的两个错误”里会讲。看完把这一行挪回 `mod tests` 里面。
+
 ### 注册表与发布
 
 > **📖 名词解释**（这一节的词）
@@ -278,6 +493,338 @@ npm 从 npm 注册表下载；Cargo 默认从 crates.io 下载。两边存放的
 | 给所有项目安装一个工具 | `npm install -g typescript` | `cargo install bacon` |
 | 发布 | `npm publish` | `cargo publish` |
 
+## 进阶：这一章常见的两个错误
+
+这一章的报错，多半不是代码本身写错了，而是代码和清单对不上。代码用到了一个 crate，清单里却没有它。或者清单里有它，feature 却没打开。下面两个错，几乎人人都会遇到一次。两个都编译不过，程序根本不会运行。看报错的办法第 2 章说过，只看三处：`error:` 那一行是结论；`-->` 那一行是地点；代码下面的箭头指出是哪个位置。这一章的报错还会多出以 `= help:` 开头的行。`help` 是“帮助”。它是编译器补充的话，下面碰到时一句一句翻译。下面说的“报错第几行”，是从 `error:` 那一行开始数的。
+
+下面两段都是写错的代码，看它错在哪就行。想亲眼看报错，用你做“动手试试”那一节的那个项目。第一段换进它的 `src/main.rs`，运行一次 `cargo run`。命令在这个项目的文件夹里打。第一行中文注释可以不打。不打的话，报错里的行号各减 1。
+
+### 错误一：代码里用了 crate，清单里却没有它
+
+下面这个程序想判断一段文字里有没有数字。`regex` 是 Rust 里处理正则表达式的 crate。正则表达式是一种描述“文字长什么样”的记法。`[0-9]+` 的意思是“一个或多个数字”。程序写好了，却忘了运行 `cargo add regex`：
+
+```rust,ignore
+// Rust —— ❌ 用了 regex 这个 crate，却没有运行 cargo add regex
+use regex::Regex;
+
+fn main() {
+    let pattern = Regex::new(r"[0-9]+").unwrap();
+    println!("{}", pattern.is_match("abc123"));   // 想打印 true
+}
+```
+
+`pattern` 是“模式”，`match` 是“对得上”。`Regex::new(…)` 按照记法造出一个模式。`is_match("abc123")` 问的是：这段文字里，有没有对得上模式的地方。`.unwrap()` 第 3 章见过：把值取出来。
+
+运行 `cargo run`。屏幕上先有一行 `Compiling`，接着是一段红字。只留重要的七行：
+
+```text
+error[E0432]: unresolved import `regex`
+ --> src/main.rs:2:5
+  |
+2 | use regex::Regex;
+  |     ^^^^^ use of unresolved module or unlinked crate `regex`
+  |
+  = help: if you wanted to use a crate named `regex`, use `cargo add regex` to add it to your `Cargo.toml`
+```
+
+按三处来看：
+
+- **结论**（报错第一行）：`unresolved import` 是“找不到这个导入”。导入就是 `use` 那一行。E0432 是这种错的编号。编号就是 `error` 后面方括号里 E 加一个数，编译器给常见的错都编了号。
+- **地点**（报错第二行）：`src/main.rs:2:5`，代码第 2 行、第 5 个字符。数的时候，空格也算。正是 `regex` 这个词的开头。
+- **箭头**：`^^^^^` 指着 `regex`。后面那句 `unresolved module or unlinked crate`，第 8 章见过：编译器不认识 `regex` 这个名字。
+
+最后那行以 `= help:` 开头，是编译器给的帮助。`if you wanted to use a crate named regex` 是“如果你想用一个叫 `regex` 的 crate”。后半句直接把命令告诉了你：`cargo add regex`。
+
+- **红字后面还有两样，先不用管。** 最后那行 `error: could not compile` 的意思是“编译没通过”，不是新的错。它下面还有两组以 `warning:` 开头的行，说 `serde`、`serde_json` 没用上。这是实话，这段代码确实没用它们。别照它说的删，后面还要用。换回原来的代码，这两组就没有了。
+- **为什么错**：Rust 不会替你猜“他大概想用哪个 crate”，也不会替你下载。代码里出现的每一个 crate，都得先在 `Cargo.toml` 里登记，编译器才把它交给你用。
+- **怎么改**：照帮助说的做。在这个项目的文件夹里运行 `cargo add regex`。屏幕上有二十多行英文。找到 `Adding regex v1.13.2 to dependencies` 这一行就对了。`Locking` 后面还跟着几行 `Adding aho-corasick v…`。那是这次新记进锁文件的 crate，不用管。
+
+再运行 `cargo run`，多出几行 `Downloaded` 和 `Compiling`，最后打印 `true`。代码一个字没改，改的是清单。打开 `Cargo.toml` 看一眼，`[dependencies]` 表里多了一行 `regex = "1.13.2"`。
+
+试完换回去，两步。第一步，运行 `cargo remove regex`。它把那一行从 `Cargo.toml` 里删掉，屏幕上写着 `Removing regex from dependencies`。第二步，把 `src/main.rs` 换回“动手试试”那一节的那段代码。下一个错误要用它。
+
+### 错误二：加了 `serde`，却没打开 `derive` 这个 feature
+
+第二种错更难认。清单里明明有 `serde`，编译器却说找不到 `Serialize`。自己手改 `Cargo.toml` 的时候，容易出这个错。先亲手把开关关掉，看一遍报错。用编辑器打开 `Cargo.toml`，找到 `serde` 那一行，把 `, features = ["derive"]` 这一截删掉。按 Ctrl+S 保存。删完那一行长这样：
+
+```toml
+serde = { version = "1.0.230" }
+```
+
+版本号可能和书上不同。运行 `cargo run`，屏幕上刷出四段红字。前两段说找不到派生宏，后两段编号是 E0277。后两段里有一句 `consider adding`，建议你加 `#[derive(…)]`。别照它再写一遍，你已经写了。它是在说这个 `derive` 没生效，别管。只看第一段，只留重要的八行：
+
+```text
+error: cannot find derive macro `Serialize` in this scope
+   --> src/main.rs:4:17
+    |
+  4 | #[derive(Debug, Serialize, Deserialize)]
+    |                 ^^^^^^^^^
+    |
+note: `Serialize` is a trait, not a derive macro
+   --> …\serde_core-…\src\ser\mod.rs:234:1
+```
+
+先认一个词。你写 `#[derive(Serialize)]` 的时候，替你把转换代码写出来的那样东西，叫派生宏。它只在 `serde` 的 `derive` 这个 feature 打开时才有。宏第 12.1 章会讲。为了让上下对齐，编译器把这一段往右挪了两格。所以这里 `-->` 前面的空格，比错误一那段多两个。你屏幕上的空格要是和书上差一两个，也不用管，看字就行。按三处来看：
+
+- **结论**（报错第一行）：`cannot find` 是“找不到”。`derive macro` 是“派生宏”。`in this scope` 是“在这个作用域里”，第 3 章见过。整句的意思：能找的地方都找了，没有名叫 `Serialize` 的派生宏。`error:` 后面没有编号。编译器没给这一种错编号。
+- **地点**（报错第二行）：`src/main.rs:4:17`，代码第 4 行、第 17 个字符。正是 `Serialize` 这个词的开头。
+- **箭头**：一排 `^` 指着 `Serialize`。
+
+最后是一个 `note:` 说明，占两行。`note` 是“备注”。这句英文是 `Serialize` is a trait, not a derive macro。意思是：`Serialize` 是一张能力清单（trait，第 2 章说过），不是派生宏。最后一行里的 `…` 省略了一长串文件夹路径。它指的地方在 `serde` 自己的文件里，不是你的代码，先不用管。后面还有几行，也都在说那里。
+
+- **为什么错**：`serde` 这个 crate 确实下载了。可是“让编译器替你写转换代码”这部分，不在它默认打开的功能里。要打开 `derive` 这个 feature 才有。开关关着，编译器找不到那个派生宏。它能找到的只有一个同名的 trait，所以说它不是派生宏。编译器不会提醒你去开 feature。这是这个错难认的地方。
+- **怎么改**：代码一个字不用改。把开关打开。给已经加过的 crate 再打开一个 feature，还是用 `cargo add`：
+
+```bash
+$ cargo add serde --features derive
+    Updating crates.io index
+      Adding serde v1.0.230 to dependencies
+             Features:
+             + derive
+             …
+```
+
+`…` 那里省略了五行 feature。`Adding serde v…` 照抄的是你清单里写的版本号。要是你手写的是 `serde = "1"`，这一行就是 `Adding serde v1 to dependencies`。`Features:` 那一行会写成 `Features as of v1.0.0:`。`as of v1.0.0` 是说：`"1"` 没写全三段，cargo 按 1.0.0 那个老版本列 feature。清单也多出 `collections`、`playground` 两行。意思一样。只看 `derive` 前面是不是 `+`。
+
+再运行 `cargo run`，打印 `7 ADA true` 和那段 JSON。四段红字一起消失了。打开 `Cargo.toml`，`serde` 那一行变回了 `serde = { version = "1.0.230", features = ["derive"] }`。
+
+最后说两个错的共同点。编译器说“找不到”的时候，按顺序问自己两个问题：`cargo add` 了吗？feature 打开了吗？两个错，正好一个对应一个问题。还有一种情况要分清：代码里没写 `use regex::Regex;`，直接写了全名。这时报错的编号是 E0433，第 8 章见过。它和 E0432 说的是同一件事，`= help:` 那一行一模一样。
+
+## 进阶（选读）：feature 背后是什么
+
+读不懂可以先跳过。前面的“动手试试”用了 `serde` 的 `derive` 这个 feature。feature 到底是什么？打开它的时候，实际发生了什么？这一节往里看一层。
+
+> **💡 生活比喻**
+> 换一个比方。买烤箱时，除了裸机，厂家还提供一串可选配件：旋转烤叉、蒸汽盒、内置温度计。每个配件有名字，你按需要勾选。厂家另外定了一套“出厂默认”，比如默认带烤盘。你可以在单子上写“不要默认”，那只是说你自己不要。一栋楼里几户人家合用同一台烤箱。只要有一户勾了烤叉，这台烤箱就装着烤叉。别人勾了默认的烤盘，它也带着。谁都用不上“没有烤叉”的那一台。
+>
+> 对应到程序里：烤箱是一个 crate。可选配件是它的 feature。勾选是依赖那一行里的 `features = […]`。“出厂默认”是默认 feature（default feature）。合用的那台烤箱，是一次构建里只编译一份的这个 crate。
+
+**feature 登记在 crate 自己的清单里。** 前面说过，feature 是 crate 的作者做的有名字的开关。开关做在作者自己的 `Cargo.toml` 里，用一张 `[features]` 表登记。`serde` 的那张表里有这样两行：`default = ["std"]` 和 `derive = ["serde_derive"]`。
+
+`derive = ["serde_derive"]` 读作“打开 `derive`，就带上 `serde_derive`”。后者是 `serde` 的一个可选依赖，不打开 `derive`，就不会带上它。`default = ["std"]` 读作“默认打开 `std`”。所以前面 `cargo add` 打印的 `Features:` 清单里，这两个 crate 的 `std` 前面都是 `+`。再回想“第一次运行”那一节的 `cargo tree`。挂在 `serde` 下面的 `serde_derive`，就是这一行带进来的。
+
+那打开一个 feature，真正做的是什么？在 `serde` 的源代码里，把 `Serialize` 和 `Deserialize` 两个派生宏交出来的那一行，头上贴着一张标签：`#[cfg(feature = "serde_derive")]`。`#[cfg(…)]` 是一个带条件的开关。它和前面 `#[cfg(test)]` 是同一种标签。括号里的条件成立，这一行才被编译进去。不成立，就当它没有。打开一个 feature，真正做的就是让这样几行代码从“不存在”变成“存在”。所以 feature 没开时，编译器找不到那个派生宏。
+
+**想看一个 crate 有哪些 feature，用 `cargo info`。** `info` 是“信息”。在你加了 `serde` 的那个项目里运行。电脑配了镜像网站的话，这条命令会直接报错。这时改用 `cargo info serde --registry crates-io`，或者跳过这一步。下面只抄了其中几行。中间省略了几行，最后也省略了几行：
+
+```bash
+$ cargo info serde
+…
+features:
+ +default      = [std]
+  …
+  derive       = [serde_derive]
+  …
+  serde_derive = [dep:serde_derive]
+```
+
+看 `features:` 下面。每行是一个 feature，等号右边是它会连带打开的东西。`+default` 前面带 `+`，它是默认 feature，只包含 `std`。`serde_derive = [dep:serde_derive]` 这一行有点特别。它不是作者另外起的开关，是可选依赖 `serde_derive` 自带的名字。`dep` 就是“依赖”。打开它，就是带上这个依赖。
+
+feature 会一层带一层。打开 `derive`，就连带带上 `serde_derive`。想知道这一次构建里，一个 crate 身上到底开着哪些 feature，用这条命令。`-i serde` 让树倒过来画，只看 `serde` 身上的开关，`--depth 1` 让它只列一层：
+
+```bash
+$ cargo tree -e features -i serde --depth 1
+serde v1.0.230
+├── serde feature "default"
+├── serde feature "derive"
+├── serde feature "serde_derive"
+└── serde feature "std"
+```
+
+这就是这次构建里 `serde` 开着的四个 feature。`default` 和 `derive` 是你的清单要求的。另外两个是它们各自带出来的：`derive` 带出 `serde_derive`，`default` 带出 `std`。
+
+**开关只能开，不能关。** 这是 feature 最容易误解的地方。一般来说，一次构建里，同一个 crate 只编译一份。这次构建里，用得到它的地方可能有好几处。只要有一处打开了某个 feature，它就是开着的。所有用到它的代码看到的，都是打开以后的版本。所以你可以在依赖那一行里写 `default-features = false`。它的意思是“不要默认 feature”。可它只表示“我自己没有要求默认 feature”。别的 crate 要求了，默认 feature 照样打开。想要的功能，写进 `features` 就一定有。不想要的功能，却没有办法保证它一定没有。这就是前面比喻里“合用的那台烤箱”。所以 feature 用到才开。多开一个，往往就多编译几个 crate，程序也可能跟着变大。
+
+这一章要讲的内容到这里就讲完了。“另请参阅”那一行后面还有两道练习。
+
 > 📌 **另请参阅：** [第 8 章 — crate 和模块](ch08-crates-and-modules.md) 讲的是包（package）、库 crate 和二进制 crate 各是什么，以及工作区里的几个包怎样共用一份锁文件；[第 15.1 章 — JS 开发者必备的 crate](ch15-1-essential-crates-for-javascript-developers.md) 更深入地讲 `serde`；[第 16.2 章 — Rust 工具生态](ch16-2-rust-tooling-ecosystem.md) 讲 clippy、rustfmt、`cargo audit` 和别的工具。官方参考：[Cargo 手册](https://doc.rust-lang.org/cargo/)，尤其是它讲[指定依赖](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html)的那一页；还有 [npm 的语义化版本指南](https://github.com/npm/node-semver)。
+
+***
+
+## 进阶：两道练习
+
+下面两道题练的都是这一章的事：加依赖、看清单、读报错。两道题各建一个新项目。先看一眼终端的提示符。PowerShell 里，提示符是终端最后那一行以 `PS` 开头的内容。cmd 里是 `C:\…>` 这样的。它的意思是“现在可以输入了”。它最后要是某个项目的名字，先输入 `cd ..`，回到上一级文件夹。拿不准自己在哪，有个稳妥的办法。用文件资源管理器打开你想放新项目的那个文件夹。在地址栏输入 `powershell`，按回车。终端就开在那个文件夹里了，第 2 章讲过。抄代码之前，把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。
+
+<details>
+<summary><strong>🏋️ 练习一：读一份成绩单，找出最高分</strong>（点击展开）</summary>
+
+**挑战**：下面这段 JSON 文字是一份成绩单。整个是一个数组，每一项是一个对象。新建一个项目，加上这一章用过的两个 crate，把它读进 Rust。打印每个人的名字和分数，另起一行打印最高分。
+
+```json
+[{"name": "Ada", "points": 91}, {"name": "Grace", "points": 97}, {"name": "Linus", "points": 85}]
+```
+
+`name` 是名字，`points` 是分数。`Ada`、`Grace`、`Linus` 是三个人名。
+
+1. 一行一条地输入下面四条命令。后两条各会打出几行英文。找到 `Adding serde_json …` 和 `Adding serde …` 这两行就对了。
+
+```bash
+$ cargo new scores
+$ cd scores
+$ cargo add serde_json
+$ cargo add serde --features derive
+```
+
+2. 用编辑器打开 `scores` 项目的 `src/main.rs`。把内容整个换成下面四段。段和段中间空一行。中文注释可以不打。把四处 `/* (1) */` 这样的空位换成真正的代码。`/*` 和 `*/` 夹起来的字，Rust 也会忽略，和 `//` 一样。所以它能当成留给你的空位。把 `/*`、`*/` 连同里面的字整个删掉，把代码写在那里。
+
+```rust,ignore
+// Rust —— 第一段：结构体。一处空位要你填
+use serde::Deserialize;
+
+#[derive(/* (1) */)]        // 让编译器替 Score 写好“拆包”的代码
+struct Score {
+    name: String,           // 名字
+    points: u32,            // 分数
+}
+```
+
+```rust,ignore
+// Rust —— 第二段：函数 highest。一处空位要你填
+fn highest(scores: &[Score]) -> u32 {
+    let mut top = 0;
+    for score in scores {
+        if /* (2) */ {          // 这一件的分数比 top 高
+            top = score.points;
+        }
+    }
+    top
+}
+```
+
+```rust,ignore
+// Rust —— 第三段：函数 run。两处空位要你填
+fn run() -> Result<(), serde_json::Error> {
+    let text = r#"[{"name": "Ada", "points": 91}, {"name": "Grace", "points": 97}, {"name": "Linus", "points": 85}]"#;
+    let scores: Vec<Score> = /* (3) */;            // 把 text 读成一列 Score
+    for score in /* (4) */ {                       // 只想读，不想交出去
+        println!("{} {}", score.name, score.points);
+    }
+    println!("{}", highest(&scores));              // 97
+    Ok(())
+}
+```
+
+第四段是 `fn main`，和“动手试试”那一节的一字不差。照抄：
+
+```rust,ignore
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("invalid JSON: {error}");
+    }
+}
+```
+
+3. 先认识几样东西，一样一条：
+   - `Score` 是“得分”，`highest` 是“最高的”，`top` 是“到目前为止最高的那个分”。成绩单的每一项是一个对象，所以每一项读成一个 `Score`。整个是一个数组，所以整份读成一个 `Vec<Score>`。`Vec` 第 5 章讲过。
+   - 第三段第 3 行的 `r#"…"#` 是原始字符串，前面“第一次运行”那一节说过。`?` 读作“出错就往上交”，`run` 和 `main` 是固定写法，照着抄就行，第 9 章会讲。
+4. 提示，分四处。编号和空位一样，是从上到下的：
+   - **(1)** 给代码。写 `Deserialize`。这一题只读不写，一个就够。
+   - **(2)** 想一想再写。`top` 是到目前为止最高的分。`score` 是这一轮轮到的那个人的成绩。想一想这两个东西该怎样比。第 4 章的 `if` 里写过两个数怎样比大小。
+   - **(3)** 给代码。写 `serde_json::from_str(text)?`。前面“动手试试”那一节 `let user: User = …` 那一行，是一样的写法。
+   - **(4)** 想一想再写。只想读、不想把 `scores` 交出去，该在它前面加什么符号？第 4 章说过遍历 `&cart`。写成 `scores` 的话，循环一次它就被交出去了。后面再借它，报的是第 7 章的 E0382。
+5. 运行 `cargo run`，应该打印四行：`Ada 91`、`Grace 97`、`Linus 85`、`97`。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+(1) 填 `Deserialize`。(2) 填 `score.points > top`。(3) 填 `serde_json::from_str(text)?`。(4) 填 `&scores`。四处都填对，`cargo run` 就打印上面那四行。`highest` 从头走到尾，记下见过的最大的分。
+
+**关键要点**：用 crate 分两步。先用 `cargo add` 写进清单，代码里才能用它。JSON 是一个数组、每一项是一个对象时，对应的 Rust 类型是 `Vec<结构体>`。`from_str` 会一项一项照着结构体检查。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习二：修好一份写错的 `Cargo.toml`</strong>（点击展开）</summary>
+
+**挑战**：下面是一个项目的 `Cargo.toml` 和 `src/main.rs`。程序本身没有错，清单有两处错。先运行、读报错，再只改 `Cargo.toml`，让 `cargo run` 和 `cargo test` 都通过。
+
+1. 提示符的最后要是 `scores`，先输入 `cd ..`，回到上一级文件夹。然后用 `cargo new quiz` 新建项目，再 `cd quiz` 进入它。`quiz` 是“小测验”。下面的命令都在这个窗口里运行。
+2. 用编辑器打开 `quiz` 项目的 `Cargo.toml`。从 `[dependencies]` 那一行起，把后面的内容整个换成下面这样。`[package]` 那一段不动。
+
+```toml
+[dependencies]
+serde = "1"
+
+[dev-dependencies]
+serde_json = "1"
+```
+
+3. 再把 `src/main.rs` 整个换成下面两段接起来的样子，中间空一行。这段代码没有空位，照抄就行。`Question` 是“题目”，`prompt` 是“题干”，`answer` 是“答案”。
+
+```rust
+// Rust —— 第一段
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Question {
+    prompt: String,
+    answer: u32,
+}
+```
+
+```rust,ignore
+fn run() -> Result<(), serde_json::Error> {
+    let text = r#"[{"prompt": "6 乘 7", "answer": 42}]"#;
+    let questions: Vec<Question> = serde_json::from_str(text)?;
+    println!("{} {}", questions[0].prompt, questions[0].answer);
+    Ok(())
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("invalid JSON: {error}");
+    }
+}
+```
+
+4. 运行 `cargo run`。屏幕上刷出四段红字。只看每段的第一行。四段两两成对，每对的结论相同：
+   - 两段说 `cannot find derive macro`，一段是 `Serialize`，一段是 `Deserialize`。意思是“找不到派生宏”。
+   - 两段以 `error[E0433]` 开头，说 `cannot find module or crate`，找不到的是 `serde_json`。E0433 前面“常见的两个错误”里说过。
+   - 想一想：清单里的哪一行，对应哪一种错？
+5. 再运行 `cargo test`。红字变成三段。说找不到 `serde_json` 的那两段不见了。找不到派生宏的两段还在。还多了一段以 `error[E0277]` 开头的。E0277 这个编号这一章没讲过。它的结论是 `the trait bound … is not satisfied`，意思是“`Question` 没有‘会拆包’这个能力”。原因和找不到派生宏一样：`derive` 这个 feature 没开。想一想：`cargo run` 找不到 `serde_json`，`cargo test` 却找得到。这说明 `serde_json` 被写进了哪张表？
+6. 只改 `Cargo.toml`，代码一个字不动。要改两处。一处是把 `serde_json` 那一行挪到 `[dependencies]` 表里，再把 `[dev-dependencies]` 那个标题删掉。另一处是给 `serde` 打开 `derive`。可以手改那一行，也可以运行 `cargo add serde --features derive`。改完运行 `cargo run`，应该打印 `6 乘 7 42`。再运行 `cargo test`，没有红字了。找到 `running 0 tests`：0 个测试，因为还没写。
+7. 最后加一个测试。把下面这段接在 `src/main.rs` 的最后，中间空一行。把两处空位换成真正的代码。
+
+```rust,ignore
+// Rust —— 加在 src/main.rs 的最后：一个测试。两处空位要你填
+#[cfg(test)]
+mod tests {
+    use super::/* (1) */;
+
+    #[test]
+    fn reads_the_first_question() {
+        let text = r#"[{"prompt": "6 乘 7", "answer": 42}]"#;
+        let questions: Vec<Question> = serde_json::from_str(text).unwrap();
+        assert_eq!(/* (2) */, 42);
+    }
+}
+```
+
+   提示：
+   - **(1)** 想一想再写。测试要用到上面定义的结构体。前面“只给测试用的依赖”那一节，从上一层拿进来的是函数 `total`。这里照着写。
+   - **(2)** 想一想再写。`questions[0]` 是第一道题，下标从 0 数起。它的答案放在哪个字段里？
+   - `.unwrap()` 那一行不用动。它第 3 章见过：把值取出来，取不到程序就停下。第 6.1 章说过，测试里用它没问题。
+8. 运行 `cargo test`。找到 `test result: ok. 1 passed` 这一行，就是通过了。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+改好的 `Cargo.toml`，从 `[dependencies]` 起是这样：
+
+```toml
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+```
+
+第一处错：`serde` 没有打开 `derive` 这个 feature，所以两次都报找不到派生宏。第二处错：`serde_json` 被放进了 `[dev-dependencies]`，而程序本身要用它。开发依赖只在编译测试时才带上，所以 `cargo run` 找不到它，`cargo test` 却找得到。挪位置要用手改。用命令 `cargo add serde_json` 的话，它只在 `[dependencies]` 里再加一行。原来那一行不会自己删掉。
+
+(1) 填 `Question`。(2) 填 `questions[0].answer`。也就是 `use super::Question;` 和 `assert_eq!(questions[0].answer, 42);` 这两行。
+
+**关键要点**：读报错先看第一条，再到清单里找对应的那一行。找不到 crate，是没登记，或者登记错了表。找不到派生宏，是 feature 没打开。`cargo run` 报错而 `cargo test` 不报，多半是那个 crate 被放进了 `[dev-dependencies]`。
+
+</details>
+</details>
 
 ***
