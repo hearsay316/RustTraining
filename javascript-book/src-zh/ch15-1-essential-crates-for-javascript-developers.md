@@ -317,6 +317,564 @@ Rust 这段代码的不同：处理函数就是一个“返回响应”的函数
 
 用 `cargo run` 启动这个程序，在浏览器里打开 http://127.0.0.1:3000/users/7，你会看到 `{"id":7,"name":"Ada"}`。这是最小的、但有用的服务器。共享状态（几个请求都要用到的一份数据）、读取 JSON 正文、错误响应和测试，[第 17 章 — 综合大项目：做一个短链接服务](ch17-capstone-project.md) 会一步一步搭出来；中间件（由 `tower` 这个 crate 提供的“层”）是第 15 章的主题。
 
+## 进阶：五个常用的 crate：装的时候要不要开特性
+
+本章开头那张表把 npm 的包和 Rust 的 crate 一一对上了。这一节从表里挑出五个常用的。每个配一段不超过 10 行的代码，说清三件事：它对应 JavaScript 的哪一样东西；装它的命令是什么；装的时候要不要打开特性。
+
+> **📖 名词解释**（这一节的词）
+> - **特性（feature）**：一个 crate 里可以单独打开或关上的一小块功能。可以把它想成一个有名字的开关，第 8.1 章讲过。`cargo add` 后面的 `--features`，说的是“加这个 crate 时，顺手打开哪几个开关”。
+> - **`[dependencies]`**：`Cargo.toml` 里的一个小标题，长这样：一对方括号包着 `dependencies`（“依赖”）这个词。它下面一行一个，列着这个项目要用的 crate，比如 `serde_json = "1.0.158"`。`cargo add` 做的事，就是在这一节里加一行。用编辑器打开 `Cargo.toml` 就能看到它。
+> - **骰子**：一个小方块，六个面上写着 1 到 6。掷一次，朝上的那个数就是结果。
+
+下面每段代码都放进一个项目的 `src/main.rs` 里。每换一段，就把 `src/main.rs` 整个换掉。想亲手试，用前面建好的 `crates-demo` 项目就行。五段里 `clap` 和 `rand` 还没装。装它们的命令，讲到它们时再给。
+
+### `serde` 配 `serde_json`：对应 `JSON.parse` 和 `JSON.stringify`
+
+JavaScript 自带 `JSON.parse` 和 `JSON.stringify`，不用装任何包。Rust 的标准库里没有 JSON，所以要用两个 crate。`serde` 定规矩：一个结构体该怎样打包、怎样拆包。`serde_json` 认识 JSON 这种文字，照着规矩读写。装它的命令是两条，前面“深入 serde”那一节开头写过：
+
+```bash
+$ cargo add serde --features derive
+$ cargo add serde_json
+```
+
+`serde` 要打开 `derive` 这个特性。不打开，`#[derive(Serialize, Deserialize)]` 这一行就编译不过。`serde_json` 不用开任何特性。
+
+```rust
+// Rust —— JSON.parse、JSON.stringify 的对应物：serde_json 负责读写，serde 定下规矩
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+struct User { name: String }
+
+fn main() {
+    let ada: User = serde_json::from_str(r#"{"name": "Ada"}"#).unwrap();   // 像 JSON.parse
+    println!("{}", serde_json::to_string(&ada).unwrap());                  // {"name":"Ada"}
+}
+```
+
+上面这段 Rust 代码做的事：为了省地方，`struct User { name: String }` 写在了一行里。它只有一个字段 `name`。`let ada: User = …` 那一行像 `JSON.parse`，把一段 JSON 文字读成 `User`。最后那个 `println!` 像 `JSON.stringify`，把 `ada` 写回 JSON 文字，打印 `{"name":"Ada"}`。两行末尾的 `unwrap()` 第 6 章讲过：成功就把值交出来，失败就崩溃。`r#"…"#` 是一种字符串写法，第 1 章提过：里面的双引号不用加反斜杠。
+
+### `clap`：对应 commander 和 yargs
+
+写命令行工具时，JavaScript 用 commander 或 yargs 读命令行参数。Rust 用 `clap`。第 2 章“初识 clap”那一节讲过它。这里只提一句：参数写成结构体的字段。装它的命令：
+
+```bash
+$ cargo add clap --features derive
+```
+
+要打开 `derive` 这个特性。`#[derive(Parser)]` 这一行靠它才管用。
+
+```rust
+// Rust —— commander、yargs 的对应物：clap。结构体的字段就是命令行参数
+use clap::Parser;
+
+#[derive(Parser)]
+struct Args {
+    name: String,                         // 位置参数：cargo run -- Ada 里的 Ada
+}
+
+fn main() {
+    let args = Args::parse();
+    println!("Hello, {}!", args.name);    // cargo run -- Ada → Hello, Ada!
+}
+```
+
+上面这段 Rust 代码做的事：这是第 2 章那个 `Args`，只留了 `name` 一栏。`name` 这种前面不带短横线的参数，叫位置参数。它靠排在第几个来对上字段。`Ada` 是命令行上第一个词，对上第一个字段 `name`。运行 `cargo run -- Ada`，`--` 后面的 `Ada` 交给你的程序，cargo 不碰，第 2 章讲过。于是 `args.name` 就是 `"Ada"`，打印 `Hello, Ada!`。不带参数直接运行 `cargo run`，clap 会打印一段话，告诉你少了 `<NAME>`，然后停下。这段话是 clap 自己写的，你一个字都没写。
+
+### `tokio`：对应事件循环
+
+JavaScript 自带事件循环，异步代码一写出来就有人推着走。Rust 的标准库不带这个东西，要请一个运行时。用得最多的是 `tokio`。装它的命令：
+
+```bash
+$ cargo add tokio --features full
+```
+
+要打开特性，而且一口气全打开。`full` 的意思是“把 tokio 的附加功能全打开”，第 13.1 章讲过。
+
+```rust
+// Rust —— 事件循环的对应物：tokio。它在背后推着异步代码往前走
+use std::time::Duration;
+use tokio::time::sleep;
+
+#[tokio::main]
+async fn main() {
+    println!("start");
+    sleep(Duration::from_millis(100)).await;   // 等 100 毫秒，像 setTimeout
+    println!("done");                          // start → done
+}
+```
+
+上面这段 Rust 代码做的事：`#[tokio::main]` 先启动 tokio 这个服务台，再把 `main` 交给它。第 13.1 章讲过。程序打印 `start`，等 100 毫秒，再打印 `done`。`start` 是“开始”，`done` 是“做完了”。`sleep` 造出一张“等一会儿”的小票，`.await` 才是真正开始等。
+
+不开 `full` 的话，这段编译不过。实际运行过一次，屏幕上有三段报错，按顺序是：
+
+1. 第 3 行 `use tokio::time::sleep;` 的报错。结论是 `` cannot find `time` in `tokio` ``。意思是“在 tokio 里找不到 `time`”。`sleep` 住在 tokio 的 `time` 里面，所以它找不到。
+2. `#[tokio::main]` 的报错，说 tokio 里没有 `main`。
+3. 还是 `#[tokio::main]` 的报错，说 `main` 不能是 `async` 的。
+
+先报的是第 3 行，不是 `#[tokio::main]` 那行。因为第 3 行的 `use` 在文件里排得更靠上。三段说的是同一件事：`full` 没打开。
+
+### `reqwest`：对应 `fetch` 和 axios
+
+JavaScript 发 HTTP 请求，用自带的 `fetch`，或者 axios。Rust 的标准库里没有 HTTP，最常用的是 `reqwest`。它提供的函数都是异步的，所以 `tokio` 也得装。装它的命令：
+
+```bash
+$ cargo add tokio --features full
+$ cargo add reqwest --features json,query
+```
+
+`reqwest` 要打开 `json` 和 `query` 两个特性。`json` 给 `.json()` 用，`query` 给 `.query()` 用。这两个方法前面都提过。这两条命令，前面“深入 serde”那一节开头的那组命令里也有。下面这段要联网：
+
+```rust
+// Rust —— fetch、axios 的对应物：reqwest。这一段要联网
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let text = reqwest::get("https://jsonplaceholder.typicode.com/users/1").await?.text().await?;
+    println!("{}", text);
+    Ok(())
+}
+```
+
+上面这段 Rust 代码做的事：`reqwest::get(网址)` 发一个请求，相当于 `fetch`。它后面的 `.await` 等回音。`.text()` 把回来的正文读成一段文字，它后面的 `.await` 再等它读完。最后整段打印出来，是那个用户的数据，一共 23 行。`Box<dyn std::error::Error>` 是“什么错误都装得下”的盒子，前面“像 fetch 一样的请求”那一节用过。那里写的是短名 `Box<dyn Error>`，靠一行 `use` 请进来。这里写的是全名，省掉了那行 `use`。`json` 这个特性这段没用到，读 JSON 正文时才用。
+
+### `rand`：对应 `Math.random`
+
+JavaScript 的 `Math.random` 给一个 0 到 1 之间的小数，要别的范围得自己算。Rust 的 `rand` 直接按你要的范围给数。装它的命令：
+
+```bash
+$ cargo add rand
+```
+
+不用开任何特性。两边各掷一个骰子：
+
+```js
+// JavaScript —— Math.random 给 0 到 1 之间的小数，要自己变成 1 到 6 的整数
+const dice = Math.floor(Math.random() * 6) + 1;   // dice 是“骰子”
+console.log(`You rolled ${dice}`);        // You rolled 5（You rolled 是“你掷出了”；每次不一样）
+```
+
+```rust,ignore
+// Rust —— Math.random 的对应物：rand。直接说清要 1 到 6
+fn main() {
+    let dice = rand::random_range(1..=6);   // dice 是“骰子”：1 到 6 的整数，每次不一样
+    println!("You rolled {dice}");          // You rolled 5
+}
+```
+
+上面两段代码做的事：`You rolled` 是“你掷出了”。JavaScript 那边，`Math.random() * 6` 得到 0 到 6 之间的小数。`Math.floor` 砍掉小数部分，得到 0 到 5 的整数，再加 1。引号里的 `${dice}` 是把 `dice` 的值填进这句话，相当于 Rust 的 `{dice}`。Rust 那边一句话说完：`rand::random_range(1..=6)` 要的是 1 到 6 的整数。`..=` 第 4 章讲过，两头的数都算在内。两边的打印都不带引号，5 只是其中一次的结果。
+
+### 五个 crate，一张小表
+
+| crate | JavaScript 那边 | 装它的命令 | 要打开的特性 |
+|---|---|---|---|
+| `serde` 配 `serde_json` | `JSON.parse`、`JSON.stringify` | `cargo add serde --features derive`，再 `cargo add serde_json` | `serde` 要 `derive`，`serde_json` 不要 |
+| `clap` | commander、yargs | `cargo add clap --features derive` | `derive` |
+| `tokio` | 事件循环 | `cargo add tokio --features full` | `full` |
+| `reqwest` | `fetch`、axios | `cargo add reqwest --features json,query` | `json` 和 `query`，还要先装 `tokio` |
+| `rand` | `Math.random` | `cargo add rand` | 不要 |
+
+### 怎么挑一个 crate
+
+表里没有的活，就得自己找 crate。打开 https://crates.io 。页面最上面有一个搜索框，在里面打关键词，比如 `date`。搜出来一个列表，一行一个 crate。点一个名字，进入它自己的页面。出来好几个候选时，在它的页面上看三样：
+
+1. **下载量。** 页面右边有一栏。写着 Downloads（下载）的那一节，就是它被下载了多少次。用的人多，说明它被更多人试过，毛病早被人找出来了。两个候选拿不定主意时，选下载多的那个。
+2. **文档全不全。** 同一栏里有一行 Documentation（文档），是个链接。点它，会打开 https://docs.rs 上这个 crate 的说明书。好的说明书，开头就有能照着抄的例子。每个函数旁边有一两句说明。翻开只有一堆名字、一句话没有的，先放一放。
+3. **最近有没有更新。** 同一栏里有一节 Versions（版本），列着每个版本号和它的日期。最近还有新版本，说明还有人管它。好几年没动的，出了新问题就没人修。
+
+网站改版以后，这几节的位置可能变。找不到，就在页面上找这几个英文词。
+
+还有一条省事的办法：相关的 crate 常常共用一个前缀。第 8.1 章说过，`serde`、`serde_json`、`serde_derive` 是一家。看到 `tokio` 和 `tokio-stream`，也能猜到它们是一家。拿不准的时候，先用这一章表里的 crate。它们都是用的人最多的那几个。
+
+## 进阶：这一章常见的三个错误
+
+这一章的代码要用好几个 crate。出岔子的地方，常常不在代码本身，而在代码外面的两样东西。一样是 `Cargo.toml` 里登记了什么，另一样是 `src/main.rs` 开头 `use` 了什么。下面三个错，几乎人人都会遇到一次。三个都编译不过，程序根本不会运行。
+
+看报错的办法第 2 章说过，只看三处：`error:` 那一行是结论；`-->` 那一行是地点；代码下面的箭头指出是哪个位置。
+
+下面三段都是写错的代码，看它错在哪就行。想亲眼看报错，先弄清几件事：
+
+- **在哪段代码上试**：把写错的那段换进 `crates-demo` 项目的 `src/main.rs`，运行一次，看完换回下一段。
+- **命令在哪打**：在 `crates-demo` 文件夹里打。
+- **注释可以不打**：每段第一行的中文注释可以不打。不打的话，报错里的行号各减 1。
+- **行号怎么数**：下面说的“代码第几行”，都是把第一行注释算进去数的。
+- **项目怎么建**：还没建 `crates-demo`？照前面“深入 serde”那一节开头的命令建一个。至少要有 `serde` 和 `serde_json` 两个 crate。
+
+> **📖 名词解释**（这一节的词）
+> - **作用域（scope）**：一段代码能看见哪些名字的范围。第 12.1 章说过，`in this scope` 就是“在这个作用域里”。
+> - **trait**：能力清单，写明一个类型“会做哪些事”，第 10 章讲过。`std::error::Error` 是其中一张，意思是“这种类型可以拿来当错误用”。
+> - **便条**：第 8 章给 `use` 起的叫法。一行 `use`，就是贴一张便条。上面写着一个短名字和它的全名。
+> - **编号**：有的报错在 `error` 后面带着方括号，里面是 E 加一个数，比如 E0433。那是编译器给常见的错编的号。
+
+三段都试完，把 `src/main.rs` 换回前面任意一段能运行的代码。
+
+### 错误一：忘了开特性
+
+`cargo add serde` 的时候，漏掉了 `--features derive`。先亲手把开关关掉，看一遍报错。三步：
+
+1. 用编辑器打开 `crates-demo` 的 `Cargo.toml`。它在 `crates-demo` 文件夹里，和 `src` 并排。
+2. 找到 `serde` 那一行，把 `, features = ["derive"]` 这一截删掉。
+3. 按 Ctrl+S 保存。删完那一行长这样：
+
+```toml
+serde = { version = "1.0.230" }
+```
+
+版本号可能和书上不同。你也许担心，`crates-demo` 里还装着别的 crate，它们会不会顺手把 `derive` 打开。不会。书上装的 tokio、reqwest、axum 都不打开它。连它们一起试过，报错一模一样。
+
+再把 `src/main.rs` 换成下面这段。它是前面“用结构体代替接口”那一段的缩短版：
+
+```rust,ignore
+// Rust —— ❌ 用了 #[derive(Serialize, Deserialize)]，可 serde 没开 derive 这个特性
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+struct User {
+    name: String,
+}
+fn main() -> Result<(), serde_json::Error> {
+    let ada: User = serde_json::from_str(r#"{"name": "Ada"}"#)?;
+    println!("{}", ada.name);
+    Ok(())
+}
+```
+
+这段为了省地方，`}` 和 `fn main` 之间没有空行。运行 `cargo run`，屏幕上刷出三段红字。只看第一段，只留重要的七行：
+
+```bash
+error: cannot find derive macro `Serialize` in this scope
+   --> src/main.rs:4:10
+    |
+  4 | #[derive(Serialize, Deserialize)]
+    |          ^^^^^^^^^
+    |
+note: `Serialize` is a trait, not a derive macro
+```
+
+屏幕上看到的，和这七行一样。`note:` 下面还有几行没抄。它们引的是 serde 这个 crate 自己文件里的代码，行号是三位数。为了让上下对齐，编译器把整段往右挪了两格。所以这段里 `-->` 前面的空格，比错误二那段多两个。你屏幕上的空格要是和书上差一两个，也不用管，看字就行。
+
+按三处来看：
+
+- **结论**（第一行）：`cannot find` 是“找不到”。`derive macro` 是“派生宏”，第 12.1 章讲过。`in this scope` 是“在这个作用域里”。整句的意思：能找的地方都找了，没有名叫 `Serialize` 的派生宏。`error:` 后面没有编号。编译器没给这一种错编号。错误二、三的报错有编号，只是因为那两种它编了号。有没有编号，不影响找错。
+- **地点**（第二行）：`src/main.rs:4:10`，代码第 4 行、第 10 个字符。正是 `Serialize` 这个词的开头。
+- **箭头**：一排 `^` 指着 `Serialize`。最后那行以 `note:` 开头，是一句附带的说明。它的意思是“`Serialize` 是一张能力清单，不是派生宏”。
+
+再问两个问题：
+
+- **为什么错**：`#[derive(Serialize)]` 要用 serde 自带的派生宏。这个派生宏只在 `derive` 特性打开时才有。开关关着，编译器找不到它。它能找到的只有一个同名的 trait，所以说它不是派生宏。编译器不会提醒你去开特性。这是这个错难认的地方。
+- **怎么改**：代码一个字不用改。把开关打开，在 `crates-demo` 文件夹里运行：
+
+```bash
+$ cargo add serde --features derive
+```
+
+再运行 `cargo run`，打印 `Ada`。打开 `Cargo.toml` 看一眼，`serde` 那一行变回了 `serde = { version = "1.0.230", features = ["derive"] }`。后面几段红字也一起消失了。
+
+### 错误二：用了 crate，却忘了 `cargo add`
+
+这一段要在一个没装 `rand` 的项目里，才看得到报错。前面试掷骰子那段时，已经在 `crates-demo` 里运行过 `cargo add rand`。照着做过的话，现在运行只会打印 `You rolled 4`，看不到报错。所以先把它拿掉。用编辑器打开 `Cargo.toml`，把 `rand = "0.10.5"` 那一行删掉，按 Ctrl+S 保存。版本号可能不同，认 `rand` 开头的那一行就行。不想动 `crates-demo`，也可以新建一个项目来看：`cargo new no-rand`，再 `cd no-rand`。下面这段的命令，就改在 `no-rand` 文件夹里打。看完错误二，回到 `crates-demo` 做错误三。
+
+拿掉以后，`Cargo.toml` 里没有 `rand`，cargo 就不会去下载它。代码和前面掷骰子的那段一样，只是第一行的注释换成了一句说明：
+
+```rust,ignore
+// Rust —— ❌ 用了 rand，却忘了先运行 cargo add rand
+fn main() {
+    let dice = rand::random_range(1..=6);
+    println!("You rolled {dice}");
+}
+```
+
+把 `src/main.rs` 换成这段，运行 `cargo run`：
+
+```text
+error[E0433]: cannot find module or crate `rand` in this scope
+ --> src/main.rs:3:16
+  |
+3 |     let dice = rand::random_range(1..=6);
+  |                ^^^^ use of unresolved module or unlinked crate `rand`
+  |
+  = help: if you wanted to use a crate named `rand`, use `cargo add rand` to add it to your `Cargo.toml`
+```
+
+按三处来看：
+
+- **结论**（第一行）：`cannot find module or crate` 是“找不到这个模块或者 crate”。第 8 章的常见错误里，错误二就是这句话，编号也是 E0433。这次找不到的名字是 `rand`。
+- **地点**（第二行）：`src/main.rs:3:16`，代码第 3 行、第 16 个字符。数的时候，空格也算。正是 `rand` 这个词的开头。
+- **箭头**：`^^^^` 指着 `rand`。后面那句 `unresolved module or unlinked crate`，第 8 章也说过：编译器不认识 `rand` 这个名字。
+
+这次还有第四处值得看。最后那行以 `= help:` 开头，是编译器给的帮助。`if you wanted to use a crate named rand` 是“如果你想用一个叫 `rand` 的 crate”。后半句直接把命令告诉了你：`cargo add rand`。
+
+再问两个问题：
+
+- **为什么错**：代码里的 `rand::random_range(…)` 只是说“我要用这个 crate”。cargo 只认 `Cargo.toml` 里的登记，第 8.1 章讲过。没登记，cargo 就不去下载它。编译器手里没有这个 crate，只好说不认识。
+- **怎么改**：照帮助说的做。在 `crates-demo` 文件夹里运行：
+
+```bash
+$ cargo add rand
+      Adding rand v0.10.5 to dependencies
+```
+
+屏幕上有好几行英文，找到 `Adding rand v0.10.5 to dependencies` 这一行就对了。版本号可能和书上不同。这一步正好把前面删掉的那一行加了回来。再运行 `cargo run`，打印 `You rolled 4`。数字每次不一样。新建了项目来看的，`crates-demo` 不用动。
+
+### 错误三：用了 crate，却忘了 `use`
+
+crate 装好了，名字也写对了，还是可能差一行 `use`。下面这段用了 `Box<dyn Error>`，文件开头却没有写 `use std::error::Error;`：
+
+```rust,ignore
+// Rust —— ❌ 写了 Box<dyn Error>，却没有写 use std::error::Error;
+use serde_json::Value;
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let ada: Value = serde_json::from_str(r#"{"name": "Ada"}"#)?;
+    println!("{}", ada["name"]);   // "Ada"
+    Ok(())
+}
+```
+
+`serde_json::Value` 是前面提过的那种类型，什么 JSON 都装得下。`ada["name"]` 像翻一个普通对象，取出键 `name` 下面的值。运行 `cargo run`，报错只留重要的七行。没抄的两行都是竖线。一行在箭头那行和 `help:` 之间，一行在 `2 + use …` 的后面。两行都是空的，只是为了隔开：
+
+```text
+error[E0405]: cannot find trait `Error` in this scope
+ --> src/main.rs:4:33
+  |
+4 | fn main() -> Result<(), Box<dyn Error>> {
+  |                                 ^^^^^ not found in this scope
+help: consider importing this trait
+2 + use std::error::Error;
+```
+
+按三处来看：
+
+- **结论**（第一行）：`cannot find trait` 是“找不到这张能力清单”。编号 E0405 前面没见过，它是这种错的编号。整句的意思：能找的地方都找了，没有叫 `Error` 的 trait。
+- **地点**（第二行）：`src/main.rs:4:33`，代码第 4 行、第 33 个字符。正是 `Error` 这个词的开头。
+- **箭头**：`^^^^^` 指着 `Error`。后面那句 `not found in this scope` 还是“在这个作用域里没找到”。
+
+最后两行是以 `help:` 开头的帮助。`consider importing this trait` 是“可以考虑把这张能力清单请进来”。再下面那行 `2 + use std::error::Error;`，开头的 `2 +` 是说“在第 2 行加上这一句”。第 8 章的错误二见过这种写法。
+
+再问两个问题：
+
+- **为什么错**：`Error` 是标准库里的 trait，全名 `std::error::Error`。第 8 章讲过，想用短名字，得先贴一张 `use` 的便条。这段只贴了 `Value` 的便条，没贴 `Error` 的。编译器手里没有叫 `Error` 的便条，所以说不认识。
+- **怎么改**：照帮助说的，在第 2 行加上那一行，也就是 `use serde_json::Value;` 的上面。改完是这样：
+
+```rust
+// Rust —— ✅ 多了一行 use std::error::Error;
+use std::error::Error;
+use serde_json::Value;
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let ada: Value = serde_json::from_str(r#"{"name": "Ada"}"#)?;
+    println!("{}", ada["name"]);   // "Ada"
+    Ok(())
+}
+```
+
+上面这段 Rust 代码做的事：和错的那段相比，只多了第 2 行。运行 `cargo run`，打印 `"Ada"`，带着引号。`Value` 照 JSON 的写法打印，字符串两边的引号保留着。不贴便条也行，把全名直接写进去：`Box<dyn std::error::Error>`。前面“进阶：五个常用的 crate”里 `reqwest` 那段用的就是这种写法。两种改法效果一样。
+
+最后说三个错的共同点。编译器说“找不到”的时候，按顺序问自己三个问题：`cargo add` 了吗？特性打开了吗？`use` 了吗？三个错，正好一个对应一个问题。
+
+这一章要讲的内容到这里就讲完了。接下来那一行“另请参阅”，是几条通向别的章的链接。它后面还有两道练习，想练手就接着往下读。
+
 > 📌 **另请参阅：** [第 15 章 — 迁移模式和案例研究](ch15-migration-patterns-and-case-studies.md) 把 JavaScript 的各种写法改写成 Rust，其中就有一条 Express 路由；[第 16.2 章 — Rust 工具生态](ch16-2-rust-tooling-ecosystem.md) 对比了 JavaScript 和 Rust 两边的工具。这几个 crate 的文档在 https://serde.rs、https://docs.rs/reqwest 和 https://docs.rs/axum。
+
+***
+
+## 进阶：动手做两道题
+
+下面两道题都用 `serde_json` 读 JSON，用的都是这一章讲过的东西。两道题共用一个新项目。
+
+先建项目。看一眼终端的提示符。提示符是终端最后那一行以 `PS` 开头的内容，意思是“现在可以输入了”。它最后要是 `crates-demo` 这样一个项目的名字，先输入 `cd ..`，回到上一级文件夹。它最后要是 `src` 这样的名字，说明你在项目里面更深的一层。先输入 `cd ..` 回到项目文件夹，再输入一次 `cd ..`。拿不准自己在哪，有个稳妥的办法。用文件资源管理器打开你想放新项目的那个文件夹。在地址栏输入 `powershell`，按回车。终端就开在那个文件夹里了，第 2 章讲过。然后照下面四行，一行一条地输入：
+
+```bash
+$ cargo new products
+$ cd products
+$ cargo add serde --features derive
+$ cargo add serde_json
+```
+
+`products` 是“商品”。后两条命令各会打出几行英文，找到 `Adding serde …` 和 `Adding serde_json …` 这两行就对了。抄代码之前，把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。
+
+<details>
+<summary><strong>🏋️ 练习一：一件商品，可以没有备注</strong>（点击展开）</summary>
+
+**挑战**：网上一份商品数据是这样写的：
+
+```json
+{"id": 7, "name": "notebook", "price": 3.5, "note": "solid cover"}
+```
+
+`id` 是编号，`name` 是名字，`price` 是价格，`note` 是备注。有的商品没有备注。请写出结构体 `Product`，把这段数据读进来，再打印编号、名字、价格和备注。
+
+1. 用编辑器打开 `products` 项目的 `src/main.rs`，把内容整个换成下面两段接起来的样子。段和段中间空一行。中文注释可以不打。两个框第一行的 `// Rust —— …` 也是注释，留在文件中间不打紧，不打也行。把三处 `/* (1) */` 这样的空位换成真正的代码。`/*  */` 平时是注释的写法，这里当成留给你的空位。把 `/*`、`*/` 连同里面的字整个删掉，把代码写在那里。
+
+```rust,ignore
+// Rust —— 第一段：结构体。两处空位要你填
+use serde::Deserialize;
+
+#[derive(/* (1) */)]                 // 让编译器替 Product 写好“拆包”的代码
+struct Product {
+    id: u32,
+    name: String,
+    price: f64,
+    note: /* (2) */,                // 可以没有的字段
+}
+```
+
+```rust,ignore
+// Rust —— 第二段：main。一处空位要你填
+fn main() -> Result<(), serde_json::Error> {
+    let text = r#"{"id": 7, "name": "notebook", "price": 3.5, "note": "solid cover"}"#;
+    let p: Product = /* (3) */;     // 把 text 读成 Product
+    println!("{} {} {}", p.id, p.name, p.price);          // 7 notebook 3.5
+    println!("{}", p.note.unwrap_or(String::from("-")));  // solid cover
+    Ok(())
+}
+```
+
+2. 先认识几样东西，一样一条：
+   - `price` 的类型 `f64` 是小数，第 3 章讲过。`p` 是 `product` 的第一个字母，用它当名字，少打几个字。
+   - 最后的 `Ok(())` 是“成功了，没有值要交”。只有交回 `Result` 的 `main` 才有它。前面读 JSON 的那几个 `main` 末尾都有。掷骰子、打印 `Hello` 那几段的 `main` 不交回 `Result`，就没有它。
+   - 倒数第 3 行 `p.note.unwrap_or(…)` 里的 `unwrap_or` 第 6 章讲过。盒子里有值，就用那个值。是 `None`，就用括号里给的值。括号里写的是 `String::from("-")`，不是光秃秃的 `"-"`。因为 `note` 装的是 `String`，备用的值也得是 `String`。`String::from(…)` 把文字变成 `String`，第 2 章讲过。
+3. 提示，分三处：
+   - **(1)** 给代码。写 `Deserialize`。`derive` 的括号里写的是派生宏的名字。serde 的派生宏和同名的清单叫同一个名字，这里就是 `Deserialize`。这段只读不写，一个就够。前面“用结构体代替接口”那段的结构体头上写了两个，照着少写一个。
+   - **(2)** 想一想再写。数据里的 `note` 可以没有。前面 `User` 的 `email` 也是可以没有的字段，翻回去看它的类型是怎么写的。这里装的是文字，照着写就行。
+   - **(3)** 给代码。写 `serde_json::from_str(text)?`。前面 `let user: User = serde_json::from_str(text)?;` 那一行是一样的写法。
+4. 运行 `cargo run`，应该打印两行：`7 notebook 3.5` 和 `solid cover`。
+5. 做错了会看到什么。(2) 写成了 `String`，第一段数据照样读得进来。可是换成下一步那段数据，没有 `note`，程序就停下了。屏幕上多出一行以 `Error:` 开头的字，里面有 `missing field` 和 `note` 两个词。意思是“少了 `note` 这个字段”。把 (2) 改对，再运行。
+6. 再想一想：把 `text` 那一行的数据换成下面这段，没有 `note` 了。运行 `cargo run`，两行各打印什么？看完换回来。
+
+```json
+{"id": 8, "name": "pencil", "price": 0.5}
+```
+
+<details>
+<summary>🔑 参考答案</summary>
+
+(1) 填 `Deserialize`。(2) 填 `Option<String>`。(3) 填 `serde_json::from_str(text)?`。填完的程序是这样，还是分两段：
+
+```rust
+// Rust —— 参考答案：结构体
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Product {
+    id: u32,
+    name: String,
+    price: f64,
+    note: Option<String>,          // 数据里没有 note：读进来是 None
+}
+```
+
+```rust,ignore
+// Rust —— 参考答案：main
+fn main() -> Result<(), serde_json::Error> {
+    let text = r#"{"id": 7, "name": "notebook", "price": 3.5, "note": "solid cover"}"#;
+    let p: Product = serde_json::from_str(text)?;
+    println!("{} {} {}", p.id, p.name, p.price);          // 7 notebook 3.5
+    println!("{}", p.note.unwrap_or(String::from("-")));  // solid cover
+    Ok(())
+}
+```
+
+第 6 步：打印 `8 pencil 0.5` 和 `-`。没有 `note`，读进来是 `None`。`unwrap_or` 就把它换成 `"-"`。程序不会出错。
+
+**关键要点**：数据里可以没有的字段，类型写成 `Option<…>`。读进来是 `None`。打印之前，用 `unwrap_or` 给一个备用的值。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习二：驼峰写法的键，读进来再写回去</strong>（点击展开）</summary>
+
+**挑战**：网上的数据多半把键写成驼峰命名（camelCase）。第一个词小写，后面每个词的首字母大写，比如 `productName`。Rust 的字段名要用蛇形命名（snake_case），单词之间用下划线隔开，比如 `product_name`。这一题把它们对上。先读进来，再写回 JSON：
+
+```json
+{"productId": 3, "productName": "eraser", "discount": null}
+```
+
+`productId` 是编号，`productName` 是名字，`discount` 是折扣，`null` 表示这次没有折扣。写回去的时候，没有的项不要写。
+
+1. 还是在 `products` 项目里做。编辑器不用动。看终端的提示符，最后是 `products` 就对了。不是的话，先输入 `cd products`。
+2. 把 `src/main.rs` 整个换成下面两段接起来的样子，中间空一行。把四处空位换成真正的代码，空位的编号从上到下是 (1) 到 (4)。中文注释可以不打。
+
+```rust,ignore
+// Rust —— 第一段：结构体。三处空位要你填
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+#[serde(/* (1) */)]                 // JSON 里的键是驼峰命名，字段名是蛇形命名
+struct Product {
+    product_id: u32,
+    product_name: String,
+    #[serde(skip_serializing_if = /* (2) */)]   // 值是 None 就不写这个键
+    discount: /* (3) */,            // 可以没有，也可以是 null
+}
+```
+
+```rust,ignore
+// Rust —— 第二段：main。一处空位要你填
+fn main() -> Result<(), serde_json::Error> {
+    let text = r#"{"productId": 3, "productName": "eraser", "discount": null}"#;
+    let product: Product = serde_json::from_str(text)?;
+    println!("{}", product.product_name);        // eraser
+    println!(/* (4) */);                         // 写回 JSON，每层缩进两个空格
+    Ok(())
+}
+```
+
+3. 提示，分四处，编号和空位一样是从上到下：
+   - **(1)** 给代码。写 `rename_all = "camelCase"`，引号也要。前面 `User` 头上有一行一模一样的，照着抄。
+   - **(2)** 给代码。写 `"Option::is_none"`，引号也要。前面 `User` 的 `email` 上面有一行，照着抄。
+   - **(3)** 想一想再写。`discount` 可以没有，也可以是 `null`。想想前面 `User` 的 `email` 那一栏，类型是怎么写的。这里装的不是文字，是数字。尖括号里换成 `u32`。
+   - **(4)** 给代码。写 `serde_json::to_string_pretty(&product)?`。前面 `to_string_pretty(&user)` 那一行是一样的写法。
+4. 运行 `cargo run`，应该打印五行。第一行是 `eraser`。后四行是写回去的 JSON，没有 `discount` 这一项：
+
+```text
+eraser
+{
+  "productId": 3,
+  "productName": "eraser"
+}
+```
+
+5. 做错了会看到什么。(1) 填错了有两种样子。一种是把 `/* (1) */` 删掉，留下一个空的 `#[serde()]`。另一种是把 `#[serde(…)]` 这一行整个删掉。两种都一样，程序停下。屏幕上多出一行以 `Error:` 开头的字，里面有 `missing field` 和 `product_id` 两个词。读的时候，serde 按字段名去找 `product_id` 这个键，数据里的键却叫 `productId`。把 (1) 填对，再运行。
+6. 再想一想，分两次。第一次，把数据里的 `"discount": null` 改成 `"discount": 15`。运行 `cargo run`，后四行有什么变化？第二次，把 `15` 改回 `null`，再把第 1 段里 (2) 那一行整个删掉。运行 `cargo run`，这次多出来的是哪一项？两次看完都改回来。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+(1) 填 `rename_all = "camelCase"`。(2) 填 `"Option::is_none"`。(3) 填 `Option<u32>`。(4) 填 `serde_json::to_string_pretty(&product)?`。填完的程序是这样，还是分两段：
+
+```rust
+// Rust —— 参考答案：结构体
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Product {
+    product_id: u32,
+    product_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    discount: Option<u32>,
+}
+```
+
+```rust,ignore
+// Rust —— 参考答案：main
+fn main() -> Result<(), serde_json::Error> {
+    let text = r#"{"productId": 3, "productName": "eraser", "discount": null}"#;
+    let product: Product = serde_json::from_str(text)?;
+    println!("{}", product.product_name);
+    println!("{}", serde_json::to_string_pretty(&product)?);
+    Ok(())
+}
+```
+
+第 6 步：第一次，后四行的花括号里多了一行 `"discount": 15`。有折扣就照实写。第二次，(2) 那一行删掉以后，`None` 不再跳过，写回去时就多了 `"discount": null`。所以 (2) 那一行管的是写回去这一步。
+
+**关键要点**：键是驼峰命名、字段名是蛇形命名时，在结构体头上写一行 `#[serde(rename_all = "camelCase")]`。读和写两个方向都靠它对名字。`skip_serializing_if` 管写回去这一步，值是 `None` 的项不写。
+
+</details>
+</details>
+
+两道题都做完，这一章就到这里了。
 
 ***
