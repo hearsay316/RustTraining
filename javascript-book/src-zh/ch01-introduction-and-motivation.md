@@ -158,7 +158,7 @@ struct Item { price: f64 }
 
 fn main() {
     // let item = Item { price: "2" };
-    // ❌ error[E0308]: mismatched types: expected `f64`, found `&str`（类型不匹配：这里要的是 f64，你给的是一段文字）
+    // ❌ error[E0308]: mismatched types（类型不匹配；报错里写着 expected `f64`, found `&str`：这里要的是 f64，你给的是一段文字）
     let cart: Result<Vec<Item>, _> = serde_json::from_str(r#"[{"price": 10}, {"price": "2"}]"#);
     match cart {
         Ok(items) => println!("{}", items[0].price),
@@ -204,7 +204,7 @@ fn main() {
         None => println!("no such user"),
     }
     // println!("{}", name_of(2).to_uppercase());
-    // ❌ error[E0599]: no method named `to_uppercase` found for enum `std::option::Option<T>`（Option 上没有这个方法；这里的类型是 Option<String>）
+    // ❌ error[E0599]: no method named `to_uppercase` found for enum `Option<T>` in the current scope（Option 上没有这个方法；这里的类型是 Option<String>）
 }
 ```
 
