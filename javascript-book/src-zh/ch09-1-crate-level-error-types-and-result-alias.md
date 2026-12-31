@@ -94,6 +94,121 @@ fn main() {
 - `#[derive(Debug, Error)]` 让这个枚举成为真正的错误类型，办法是实现 `std::error::Error` 这个 trait（能力清单）。trait 规定“一个类型必须会做哪些事”，很像 TypeScript 的接口（interface），第 10 章会讲。JavaScript 有一个 `Error` 类可以继承；Rust 只有这个 trait，实现了它，一个类型才算错误。这个 trait 还要求类型同时实现 `Debug`，所以派生宏里少了 `Debug`，编译器就不答应。
 - `#[error("…")]` 给每个变体配一句消息，也就是 `println!("{err}")` 打印出来的那句话。`{id}` 指的是这个变体里名叫 `id` 的字段；如果变体的字段没有名字，就用位置，`{0}` 是它的第一个字段。
 
+### 进阶：调用的人怎样只接住一种错误
+
+前面说过，用 `match` 挑出某个变体，可以代替 `instanceof` 那种检查。这一节看一个真正用上它的地方。调用的人接到一个错误，只想对其中的 `NotFound` 作出反应。别的错误不归它管，原样往上交。先看 JavaScript 怎么写。`findUser` 是“找用户”，`greet` 是“打招呼”。
+
+> **📖 名词解释**（这一节的新面孔）
+> - **`throw`**：抛出一个错误。程序从这一行跳出去，去找有没有人接。
+> - **`try` / `catch`**：`try { … }` 里放可能出事的代码。它一抛出错误，程序就跳进 `catch (e) { … }`，错误交给括号里的 `e`。接住以后怎么办，写在 `catch` 的花括号里。
+> - **`format!`**：像 `println!`，只是不打印。它把拼好的句子交回来。第 3 章讲过。
+> - **不带字段的变体**：像 `Invalid,` 这样，名字后面只跟一个逗号。它表示“出了这一种错”，身上不带任何东西。本章开头的两个变体都带字段，这种写法在这里是第一次出现。
+
+```js
+// JavaScript —— 两种错误各是一个类，findUser 把它们抛出去
+class NotFoundError extends Error {
+  constructor(id) { super(`no user with id ${id}`); this.id = id; }
+}
+class InvalidError extends Error {}
+
+function findUser(id) {
+  if (id === 0) throw new NotFoundError(id);     // 0 号：找不到用户
+  if (id > 1000) throw new InvalidError("id is invalid");   // 编号太大
+  return "Ada";
+}
+```
+
+上面这段 JavaScript 代码做的事，逐行看。行号把第一行注释算进去。
+
+- 第 2 到 4 行是错误类 `NotFoundError`（找不到）。它和本章开头 TypeScript 里的那一个很像，多了一句 `this.id = id`。`this` 指正在造的这个错误对象。这一句把找不到的编号记在错误身上，接到的人读得到。
+- 第 5 行是另一个错误类 `InvalidError`（不合法），什么都没加。第 7 到 11 行是 `findUser`。它收一个编号 `id`，`===` 相当于 Rust 的 `==`。
+- 编号是 0，就用 `throw` 抛出 `NotFoundError`。编号大于 1000，就抛出 `InvalidError`，括号里是它的消息 `id is invalid`（编号不合法）。其余情况交回 `"Ada"`。
+
+```js
+// JavaScript —— greet 只接住 NotFoundError，别的错误照样往上抛
+function greet(id) {
+  try {
+    return `hello, ${findUser(id)}`;
+  } catch (e) {
+    if (e instanceof NotFoundError) return `hello, guest (${e.id})`;   // 认得这一种：换个称呼
+    throw e;                                    // 别的错误不归我管：原样往上抛
+  }
+}
+
+console.log(greet(7));     // hello, Ada
+console.log(greet(0));     // hello, guest (0)
+```
+
+上面这段 JavaScript 代码做的事，逐行看。
+
+- 第 2 到 9 行是 `greet`。它是调用 `findUser` 的函数，也就是调用的人。`try` 里调用 `findUser(id)`。成功了，用模板字符串拼出 `hello, 名字` 交回去。失败了，程序跳进 `catch`，`e` 就是那个错误。
+- `if (e instanceof NotFoundError)` 问一句：是找不到用户吗？是，就不往上抛，交回一个默认称呼 `hello, guest (编号)`。`guest` 是“客人”。`e.id` 就是记在错误身上的那个编号。不是，说明是别的错误，`throw e` 把它原样往上抛。
+- 最后两行：`greet(7)` 成功，打印 `hello, Ada`。`greet(0)` 找不到，打印 `hello, guest (0)`。
+
+Rust 这边分三段。三段是同一个文件 `src/main.rs` 的前后三段，接起来就是一个完整的 `src/main.rs`。第一段是错误类型，和本章开头的差不多，只是 `Invalid` 不带字段了。
+
+```rust,ignore
+// Rust —— 第一段：两种失败收在一个枚举里
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+enum AppError {
+    #[error("no user with id {id}")]
+    NotFound { id: u32 },
+    #[error("id is invalid")]
+    Invalid,
+}
+```
+
+上面这段 Rust 代码做的事：第 6 到 7 行是变体 `NotFound`（找不到）。它带着一个编号 `id`。第 8 到 9 行是变体 `Invalid`（不合法）。它不带字段，写法见上面的名词解释。它的消息写死成 `id is invalid`。带字段的写法本章开头讲过。
+
+第二段是 `find_user`，接在第一段后面，中间空一行：
+
+```rust,ignore
+fn find_user(id: u32) -> Result<String, AppError> {
+    if id == 0 { return Err(AppError::NotFound { id }); }
+    if id > 1000 { return Err(AppError::Invalid); }
+    Ok(String::from("Ada"))
+}
+```
+
+上面这段 Rust 代码做的事：它和 JavaScript 的 `findUser` 一一对应。编号是 0，交回 `Err(AppError::NotFound { id })`。编号大于 1000，交回 `Err(AppError::Invalid)`。其余情况交回 `Ok`，里面是 `"Ada"`。两个 `if` 都写得下，就各写成了一行。花括号里的 `return` 照样管用。
+
+第三段是 `greet` 和 `main`，接在第二段后面，中间空一行：
+
+```rust,ignore
+fn greet(user_id: u32) -> Result<String, AppError> {
+    match find_user(user_id) {
+        Ok(name) => Ok(format!("hello, {name}")),
+        Err(AppError::NotFound { id }) => Ok(format!("hello, guest ({id})")),
+        Err(other) => Err(other),
+    }
+}
+fn main() {
+    println!("{}", greet(7).unwrap());          // hello, Ada
+    println!("{}", greet(0).unwrap());          // hello, guest (0)
+    println!("{}", greet(5000).unwrap_err());   // id is invalid
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。这一段第一行就是代码，行号从它数起。
+
+- 第 1 行是 `greet` 的签名。它自己也可能失败，所以返回类型也写着 `Result<String, AppError>`。`user_id`（用户编号）是交进来的参数。第 2 行对 `find_user(user_id)` 的结果做 `match`，三个分支对应三种情况。
+- 第 3 行 `Ok(name)` 是成功。用 `format!` 拼出 `hello, {name}`，装进 `Ok` 交回去。`{name}` 的位置会换成名字，和 `println!` 里的 `{}` 一样。
+- 第 4 行 `Err(AppError::NotFound { id })` 只对得上 `NotFound` 这一种变体。花括号里的 `id` 把变体里存的编号取了出来。于是交回默认称呼 `hello, guest (编号)`。交回的是 `Ok`，因为对 `greet` 来说，用默认称呼打招呼这件事办成了。
+- 第 5 行 `Err(other)` 对得上其余的变体。`Err(other)` 把那个错误原样交上去。第 2 到 6 行这一整句是函数里的最后一句话，它的值就是函数交回的值。第 4 章讲过这种不写分号、不写 `return` 的写法。第 9 章写的是 `Err(error) => return Err(error)`，意思一样。
+- 第 9 到 11 行打印三次调用。`greet(5000)` 得到的 `Invalid` 被 `greet` 原样交了上来。`unwrap_err()` 把它取出来，消息是 `id is invalid`。
+
+想亲眼看，照第 2 章的办法做：
+
+1. 把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。
+2. 看一眼终端的提示符。提示符是终端最后那一行以 `PS` 开头的内容。它的最后要是 `hello`。不是的话，用文件资源管理器打开 `hello` 文件夹，在地址栏输入 `powershell`，按回车。终端就开在 `hello` 里了。
+3. 把三段接起来，换进 `hello` 项目的 `src/main.rs`。它用到 thiserror，先运行一次 `cargo add thiserror`，再运行 `cargo run`。屏幕上是三行，和第三段注释写的一样。
+
+对照一下，有两处不同。JavaScript 的 `instanceof` 只能问“是不是这个类”。想用错误里的编号，得先在类里自己存一份，就是 `this.id = id`。Rust 的变体本来就能装东西。模式 `AppError::NotFound { id }` 一步做完了两件事：认出是哪一种，把里面的 `id` 取出来。另一处是：`greet` 里不能写 `let name = find_user(user_id)?;`。`?` 不挑，一碰到 `Err`，不管是哪一个变体，它都立刻往上交。想只接住一种，就得自己 `match`。
+
+**关键要点**：调用的人用 `match` 挑出自己关心的变体，还能把变体里的字段取出来用。其余的错误，靠最后一个分支 `Err(other) => Err(other)` 原样往上交。
+
 ### 用 `#[from]` 包住底层的错误
 
 > **📖 名词解释**（这一节的新面孔）
@@ -227,6 +342,102 @@ fn main() {
 
 要写全称 `std::result::Result`，是因为在别名自己的定义里，`Result` 这个名字已经指的是别名自己了。在 `users` 模块里，这个别名挡住了标准库的 `Result`：那里的 `Result<T>` 永远表示 `Result<T, AppError>`，想写一个错误类型不同的结果，就得写全称 `std::result::Result<T, E>`。模块是第 8 章的内容，这里要紧的是布局：枚举和别名只在 `error` 里定义一次，其他每个模块开头都写一行 `use crate::error::{AppError, Result};`。这样一来，每个函数都用同一种类型失败，`?` 在它们之间传递错误时不需要任何转换代码；这个枚举就是一张目录，列出所有可能出错的事；函数签名也都很短。很多 crate 直接把这个类型叫 `Error`；这里用 `AppError`，是为了和 `std::error::Error` 区分开。
 
+## 进阶：为什么要整个 crate 只用一种错误类型
+
+这一章开头就说了要做的事：整个 crate 只用一个错误枚举，配一个短短的 `Result` 别名。前面几节给你看了做法。这一节用最简单的话说清楚为什么要这样做。分三步说：先看各交各的会怎样，再看定成一种的好处，最后说 `Result` 别名是什么。
+
+### 各交各的错误，`?` 就处处卡住
+
+先想象一个 crate 里有两个函数。它们各定各的错误类型，互不相干。`parse_port`（解析端口）用 `parse` 把一段文字变成数字，第 2 章讲过 `parse`。它失败时交回的错误叫 `ParseIntError`。`start`（启动）读一个设置文件，失败时交回 `io::Error`。`start` 还要调用 `parse_port`，把两件事连起来。
+
+```rust,ignore
+// Rust —— ❌ 两个函数各交各的错误，start 里的 ? 卡住了
+fn parse_port(text: &str) -> Result<u16, std::num::ParseIntError> {
+    Ok(text.parse::<u16>()?)
+}
+fn start() -> Result<u16, std::io::Error> {            // 签名里写的错误是 io::Error
+    let text = std::fs::read_to_string("setting.txt")?;   // 失败时交回 io::Error，对得上
+    Ok(parse_port(&text)?)                             // ❌ 这里的 ? 要把 ParseIntError 换成 io::Error
+}
+fn main() {
+    println!("{:?}", start());
+}
+```
+
+上面这段 Rust 代码做的事：`start` 先读文件 `setting.txt`，再把读到的文字交给 `parse_port`。它编译不过。报错的前两行：
+
+```text
+error[E0277]: `?` couldn't convert the error to `std::io::Error`
+ --> src/main.rs:7:25
+```
+
+第一行是结论：`?` 没法把错误换成 `io::Error`。`couldn't convert` 是“换不成”。编号 `E0277`，第 11 章的错误一见过的就是它。第二行是地点：第 7 行，`start` 里的第二个 `?` 所在的那一行。整个代码框里有三个 `?`：第 3 行一个，第 6 行一个，第 7 行一个。代码框第一行是注释。
+
+为什么卡住，分三步想。
+
+- 第 6 行的 `?` 拿到一个 `io::Error`。签名里说的错误也是 `io::Error`。同一种类型，原样往上交，没问题。
+- 第 7 行的 `?` 拿到的是一个 `ParseIntError`。可签名里只写得下一种错误：`io::Error`。它只好去找 `From`，想把 `ParseIntError` 换成 `io::Error`。
+- 找不到。第 11 章说过：出错时，`?` 会去找 `From`。找到了，才把错误换成函数要交回的类型。这里没有这一份。
+
+那怎么办？补一份 `From<ParseIntError> for io::Error` 行不行？不行。`io::Error` 是标准库的类型，不是你写的。第 11 章的错误三说过：别人的类型，你补不了 `From`。
+
+剩下的办法有两个，都不好过。一个是在 `parse_port(&text)` 前面写 `.map_err(…)`，亲手把错误换一种，第 9 章讲过它。这样第 7 行是通了，可是每一处这样的调用都要写一遍，函数一多就很乱。另一个是把 `start` 的签名改成 `Result<u16, ParseIntError>`。这样第 7 行的 `?` 通了，第 6 行的 `?` 又卡住：它拿到的是 `io::Error`，换不成 `ParseIntError`。签名里只写得下一种错误，两种错误总有一种卡住。两个函数就已经这样。十个函数、五十处 `?` 呢？所以“各交各的”这条路走不远。
+
+### 定一种，大家统一
+
+还记得本章开头的比方吗？错误枚举是一张“问题件登记表”，每一栏是一个变体。经手的员工是你写的函数。现在换个想法：要是每个员工都自己造一张表呢？先说“上一级”是谁。员工把表交上去，是交给调用他的那个函数。那个函数就是上一级，比如这里的 `start`。
+
+- 每个人的表格式都不一样。上一级收到时，手里是各种格式的表。想认出是哪一种问题，得一张一张翻。
+- 上一级自己也要交一张表给更上一级。他只能用一种格式交上去。选了哪一种，手里别的格式的表都得先照着它重抄一遍。
+
+所以快递站只用一张登记表。一个包裹不管在哪一步出了问题，经手的员工都只在同一张表的对应栏里打勾。上一级拿到手，永远是同一种表。
+
+对应到程序里：
+
+- 一张登记表，是整个 crate 共用的错误枚举，比如 `AppError`。每个函数签名里的错误类型，都写它：`Result<成功的类型, AppError>`。
+- 每一栏，是一个变体。底层交回来的错误各有一栏，栏上带着 `#[from]`：`io::Error` 装进 `Io`，`ParseIntError` 装进 `NotANumber`。
+- 在对应的那一栏打勾，是 `?` 把底层错误装进变体。上一级拿到的永远是同一种表，所以它的每一处 `?` 都有路，每处调用只写一个 `?`。
+
+前面 `read_names` 那段代码就是这样。`read_names` 就是这里的 `start`。`parse_names` 就是这里的 `parse_port`。两个函数的返回类型都是 `Result<Vec<String>, AppError>`。两个 `?` 都通了。
+
+统一以后，还有两样好处。调用这个 crate 的人，只需要认识 `AppError` 一种。看一眼枚举，就知道可能出哪几种错。想对其中一种作出反应，就 `match` 那个变体，前面“调用的人怎样只接住一种错误”那一节写过。另一样是：多了一种会失败的调用，给枚举加一个变体就行。那些写着 `?` 的地方，不用改。
+
+### `Result` 别名：给常用的长名字起个简称
+
+定下一种错误类型以后，每个函数签名都长一个样：`Result<String, AppError>`、`Result<u16, AppError>`、`Result<Vec<String>, AppError>`。逗号后面永远是 `AppError`。每个函数都写一遍，又长又重复。
+
+换一个比方，本章前面打过的：一所学校的全名很长，平时只说“一中”。简称没有造出一所新学校，只是换了个叫法。`Result` 别名做的就是这个：
+
+```rust,ignore
+// Rust —— 起简称的一行：等号右边是全名，左边是简称
+pub type Result<T> = std::result::Result<T, AppError>;
+```
+
+上面这段 Rust 代码做的事：`type` 是“起别名”的关键字。`pub` 让别的模块也能用这个简称。这一行从等号右边往左读。右边 `std::result::Result<T, AppError>` 是全名。左边 `Result<T>` 是简称。`T` 还是一个空格：成功时装什么类型，各个函数自己填。错误那一位已经写死成 `AppError` 了。为什么右边要写全称，前面讲过：在这个简称自己的定义里，`Result` 这个名字已经指的是它自己了。
+
+它是简称，不是新类型。眼见为实：
+
+```rust
+// Rust —— 简称和全名是同一个类型：同一个值，换着叫都行
+type Result<T> = std::result::Result<T, std::num::ParseIntError>;
+
+fn main() {
+    let short: Result<u16> = "8080".parse();         // 用简称
+    let full: std::result::Result<u16, std::num::ParseIntError> = short;   // 用全名接住它
+    println!("{full:?}");                            // Ok(8080)
+}
+```
+
+上面这段 Rust 代码做的事，逐行看。行号把第一行注释算进去。为了短，错误类型用了 `ParseIntError`，道理和 `AppError` 一样。
+
+- 第 2 行起简称。从这一行往后，这个文件里的 `Result<T>` 指的就是 `Result<T, ParseIntError>`。
+- 第 5 行用简称给 `short` 标类型。`short` 是“短的”，这里指用简称写的那个变量。`"8080".parse()` 解析成功，得到 `Ok(8080)`。这里的 `parse()` 后面没有写 `::<u16>()`。前面 `parse::<u16>()` 是在后面告诉它要变成哪种数字。这里等号左边写明了 `Result<u16>`，它就知道该变成 `u16`。第 3 章用的就是在左边写明类型的写法。告诉它一次就够。
+- 第 6 行用全名给 `full` 标类型，把 `short` 交给它。`full` 是“全的”。第 7 行打印，结果是 `Ok(8080)`。第 6 行能接得住，说明两个名字指的是同一个类型。要是 `Result<u16>` 是一个新类型，把 `short` 交给 `full` 就会报错：类型对不上。
+
+所以写了别名的模块里，两种写法是同一个东西。`Result<String>` 短，平时就写它。有一点要记住：想换一种错误类型的时候，别名帮不上忙。那时得写全称 `std::result::Result<String, 另一种错误>`。这一章后面的“进阶：这一章常见的三个错误”里，错误二是紧跟它的一件事。那是起了别名以后，还照老样子给 `Result` 写两个类型。
+
+**关键要点**：整个 crate 只用一种错误类型。这样每一处 `?` 都有路可走，调用的人也只需要认识一种错误。`Result` 别名只是给常用的长名字起简称，不是新类型。
+
 ***
 
 ## thiserror 还是 anyhow？
@@ -291,6 +502,313 @@ fn main() {
 
 `unwrap_or(value)` 返回 `Ok` 里的值；碰到任何 `Err`，就返回你给的那个值。`unwrap_or_else(|err| …)` 让一个闭包来算出备用值，所以它能看一眼错误。`map_or(default, |value| …)` 把 `Ok` 里的值变成别的东西，碰到 `Err` 就返回默认值。只想处理某一个变体、其余的照旧往上交，就对它 `match`，最后一个分支写 `Err(err) => Err(err)`。
 
+***
+
+## 进阶：这一章常见的三个错误
+
+这一章的报错，多半出在 `?` 身上：它想把一个错误交上去，却找不到路。下面三个，几乎人人都会遇到一次。错误一是 `?` 要换一种错误，枚举里却没有装它的变体。错误二是用了 `Result` 别名，还给它写了两个类型。错误三是枚举没成为“真正的错误类型”。看报错还是只看三处。`error:` 那行是结论。`-->` 那行是地点。代码下面的箭头指出位置。
+
+下面几段代码用到 thiserror。先做准备，三步。前面在 `hello` 里运行过 `cargo add thiserror` 的话，第 3 步不用再做：
+
+1. 把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。
+2. 看一眼终端的提示符。提示符是终端最后那一行以 `PS` 开头的内容，第 2 章讲过。它的最后要是 `hello`。不是的话，用文件资源管理器打开 `hello` 文件夹，在地址栏输入 `powershell`，按回车。
+3. 运行下面这一条：
+
+```bash
+$ cargo add thiserror
+```
+
+屏幕上会多出几行，其中有一行 `Adding thiserror v2.0.28 to dependencies`（把 thiserror 加进依赖）。你的电脑上版本号可能更新一些。它把 thiserror 记进了 `Cargo.toml`。`cargo add` 第 9 章说过，相当于 JavaScript 项目里的 `npm install`。
+
+下面几段是写错的代码，看它错在哪就行。想亲眼看报错，就把它换进 `hello` 项目的 `src/main.rs`，运行一次 `cargo run`，看完换回下一段。第一行中文注释可以不打，不打的话报错里的行号各减 1。为了省地方，下面几段代码中间没空行，`main` 也写成了一行。想亲眼看报错，就照原样抄，不要自己加空行。多一行，报错里的行号就多 1。
+
+### 错误一：枚举里没有能装下这种错误的变体
+
+```rust,ignore
+// Rust —— ❌ ConfigError 能装 io::Error，却没有哪一栏装 ParseIntError
+use thiserror::Error;
+#[derive(Debug, Error)]
+enum ConfigError {
+    #[error("could not read the config file")]
+    Io(#[from] std::io::Error),
+}
+fn read_port(text: &str) -> Result<u16, ConfigError> {
+    Ok(text.parse()?)
+}
+fn main() { println!("{}", read_port("http").unwrap_err()); }
+```
+
+上面这段 Rust 代码做的事：`ConfigError`（配置错误）是这个 crate 的错误类型。它只有一栏 `Io`，带着 `#[from]`，装的是 `io::Error`。`read_port`（读端口）收一段文字，想把 `text.parse()` 变成数字。失败时交回的是 `ParseIntError`。可它编译不过。报错很长，只留下要紧的几行：
+
+```text
+error[E0277]: `?` couldn't convert the error to `ConfigError`
+ --> src/main.rs:9:20
+  |
+9 |     Ok(text.parse()?)
+  |             -------^ the trait `From<ParseIntError>` is not implemented for `ConfigError`
+help: the trait `From<ParseIntError>` is not implemented for `ConfigError`
+      but trait `From<std::io::Error>` is implemented for it
+  = help: for that trait implementation, expected `std::io::Error`, found `ParseIntError`
+```
+
+按三处来看。代码框第一行是注释，`?` 在第 9 行。
+
+- **结论**（第一行）：`?` 没法把错误换成 `ConfigError`。`couldn't convert` 是“换不成”。
+- **地点**（第二行）：`src/main.rs:9:20`，第 9 行，`?` 所在的那一行。Windows 上这个路径写成 `src\main.rs`，斜杠的方向相反。
+- **箭头**：`-------` 这 7 个减号画在 `parse()` 下面，从 `parse` 的 `p` 到右括号。`^` 指着 `?`。旁边那句是说：`From<ParseIntError>` 这张清单，`ConfigError` 没有实现。
+
+后三行是同一段 `help`（帮助）：第一行以 `help:` 开头，后两行接着它，行首没有这个词。它们说得更直白。`help:` 那行还是那句：`ConfigError` 没有 `From<ParseIntError>`。`but …` 那行说：它倒是有 `From<std::io::Error>`。最后那行说：那一条路只认 `io::Error`，来的却是 `ParseIntError`。`expected` 是“要的是”，`found` 是“找到的是”。
+
+引文有两处省略，所以屏幕上这一段比书上多 13 行。第一处在箭头那行后面：先是 3 行，说 `?` 左边这个结果的错误类型是 `ParseIntError`。再是 6 行 `note`（说明），指着第 4 行的 `enum ConfigError`，说的还是“没有 `From<ParseIntError>`”。第二处在 `but …` 那行后面：4 行，指着第 6 行的 `Io(#[from] std::io::Error),`。
+
+为什么错：`#[from]` 是“一种底层错误，配一个变体”。`parse` 失败时交回 `ParseIntError`。枚举里没有装它的变体，`?` 就不知道该把它装进哪里。怎样改：给 `ParseIntError` 加一个带 `#[from]` 的变体。下面这段只是枚举，不是整个文件。把它换进写错那段代码里枚举的位置：从 `use thiserror::Error;` 的下一行起，到 `}` 为止。换完，`read_port` 和 `main` 一个字不用动：
+
+```rust,ignore
+// Rust —— ✅ 给 ParseIntError 加一个带 #[from] 的变体
+use thiserror::Error;
+#[derive(Debug, Error)]
+enum ConfigError {
+    #[error("could not read the config file")]
+    Io(#[from] std::io::Error),
+    #[error("the port is not a number: {0}")]
+    NotANumber(#[from] std::num::ParseIntError),
+}
+```
+
+上面这段 Rust 代码做的事：和写错的那段比，只多了第 7、8 两行。第 7 行是变体的消息。`{0}` 指变体的第一个字段，本章开头讲过。它会把 `ParseIntError` 自己的那句话也印出来。第 8 行是新变体 `NotANumber`（不是数字），带着 `#[from]`，装的是 `ParseIntError`。换完编译就过了。第 9 行的 `text.parse()` 没有写 `::<u16>()`。函数的返回类型里写着 `u16`，`parse` 就知道该变成什么。前面“为什么要整个 crate 只用一种错误类型”那一节说过。再运行 `cargo run`，屏幕上是 `the port is not a number: invalid digit found in string`（端口不是数字：文字里有变不成数字的字符）。
+
+以后再见到 `couldn't convert the error`（换不成这个错误），先看两样东西。一样是函数返回类型里的错误类型。另一样是 `?` 左边那个错误的类型。再到枚举里找一找：有没有一个带 `#[from]` 的变体，装着后一种。加变体的时候，别忘了给它配一句 `#[error("…")]`。忘了的话，thiserror 会报一行 `error: missing #[error("...")] display attribute`（缺了写消息的标注），箭头指着那个变体。
+
+### 错误二：用了 `Result` 别名，还给它写了两个类型
+
+```rust,ignore
+// Rust —— ❌ 定义了别名以后，还给 Result 写了两个类型参数
+use thiserror::Error;
+#[derive(Debug, Error)]
+enum AppError {
+    #[error("no user with id {id}")]
+    NotFound { id: u32 },
+}
+type Result<T> = std::result::Result<T, AppError>;
+fn first_user() -> Result<String, AppError> { Ok(String::from("Ada")) }
+fn main() {
+    println!("{:?}", first_user());
+}
+```
+
+上面这段 Rust 代码做的事：第 8 行起了简称 `Result<T>`。前面是把它写在 `mod error` 里，再用 `use` 拿进来。这里为了短，直接写在文件最上面，道理一样。第 9 行是 `first_user`（第一个用户）的签名。它交回一个 `Result<String>`，里面永远是 `"Ada"`。可签名里的 `Result` 写了两个类型。报错只留下要紧的几行：
+
+```text
+error[E0107]: type alias takes 1 generic argument but 2 generic arguments were supplied
+ --> src/main.rs:9:20
+  |
+9 | fn first_user() -> Result<String, AppError> { Ok(String::from("Ada")) }
+  |                    ^^^^^^       ---------- help: remove the unnecessary generic argument
+  |                    expected 1 generic argument
+note: type alias defined here, with 1 generic parameter: `T`
+```
+
+编号 `E0107`，这一章前面没见过。它的意思是：类型参数的个数不对。第一行翻译过来是“这个别名只收 1 个类型参数，你却给了 2 个”。`type alias` 是“类型别名”。`generic argument` 是“类型参数”，也就是前面说的类型里的空格。
+
+- **结论**（第一行）：见上。
+- **地点**（第二行）：第 9 行，`Result` 这个词开头的位置。
+- **箭头**：`^^^^^^` 这 6 个 `^` 画在 `Result` 下面。`----------` 这 10 个减号从 `AppError` 前面的逗号开始，到 `AppError` 的最后一个字母为止。连逗号和中间的空格，一共 10 个字符。旁边的 `help` 说：把这个多余的类型参数去掉。`remove` 是“去掉”，`unnecessary` 是“多余的”。下一行 `expected 1 generic argument` 是“它只等 1 个”。
+
+最后一行是 `note`（说明）：这个别名是在这儿定义的，它只有 1 个类型参数 `T`。引文省了两处，屏幕上比书上多 5 行。一处是 `----------` 那行和 `expected …` 那行之间，屏幕上多一行，只有一个 `|`。另一处在 `note` 那行后面：4 行，指着第 8 行的 `type Result<T>`。
+
+为什么错：第 8 行起了别名以后，这个文件里的 `Result` 指的就是别名。它只收 1 个类型参数。第 9 行却照老样子写了两个。前面几段代码里 `Result<String, AppError>` 是对的，因为那些代码没起别名。那里的 `Result` 是标准库的，收两个。怎样改：把 `, AppError` 去掉，写 `Result<String>`。错误类型已经在别名里了，不用再写。真要换一种错误类型，就写全称 `std::result::Result<String, 另一种错误>`。
+
+### 错误三：枚举没成为“真正的错误类型”
+
+本章开头说过：`#[derive(Debug, Error)]` 让枚举成为真正的错误类型。少了它会怎样？这一段不用 thiserror。
+
+```rust,ignore
+// Rust —— ❌ ConfigError 只派生了 Debug，它还不是“真正的错误类型”
+#[derive(Debug)]
+enum ConfigError {
+    Unreadable,
+}
+fn load() -> Result<String, Box<dyn std::error::Error>> {
+    let text: Option<String> = None;
+    Ok(text.ok_or(ConfigError::Unreadable)?)
+}
+fn main() { println!("{}", load().unwrap_err()); }
+```
+
+上面这段 Rust 代码做的事：`ConfigError` 是一个普通的枚举，只派生了 `Debug`。它只有一栏 `Unreadable`（读不了）。`load`（读取）答应交回一段文字。它的错误类型写的是 `Box<dyn std::error::Error>`，就是第 9 章的大信封 `Box<dyn Error>`，这里写的是全名。`text` 本该是一段文字，这里是空的。`ok_or` 第 9 章讲过：手里是 `None`，就造一个 `Err`。所以第 8 行的 `?` 拿到的是 `Err(ConfigError::Unreadable)`。它要把这个错误装进大信封，再往上交。可它编译不过：
+
+```text
+error[E0277]: `?` couldn't convert the error: `ConfigError: std::error::Error` is not satisfied
+ --> src/main.rs:8:43
+  |
+8 |     Ok(text.ok_or(ConfigError::Unreadable)?)
+  |             ------------------------------^ the trait `std::error::Error` is not implemented for `ConfigError`
+  |
+note: `ConfigError` needs to implement `std::error::Error`
+  = note: required for `Box<dyn std::error::Error>` to implement `From<ConfigError>`
+```
+
+编号还是 `E0277`。第一行和错误一的有点像，结尾多了一句：`ConfigError: std::error::Error` is not satisfied。这句的说法第 10 章的错误二见过，意思是“约束没满足”。放这儿就是说：`ConfigError` 没有照 `std::error::Error` 这张清单做。
+
+- **结论**（第一行）：`?` 没法把这个错误换过去，因为 `ConfigError` 没实现 `Error` 这个 trait。
+- **地点**（第二行）：第 8 行，`?` 所在的那一行。
+- **箭头**：30 个减号从 `ok_or(` 开始，画到 `Unreadable)` 的右括号为止，盖住 `ok_or(ConfigError::Unreadable)` 这一整段。`^` 指着 `?`。旁边那句是说：`std::error::Error` 这个 trait，`ConfigError` 没有实现。
+
+最后两行是 `note`（说明）。第一行直说原因。第二行说的是大信封为什么要管这件事：大信封要能由 `ConfigError` 变过来，靠的是 `From<ConfigError>` 这条路。`required for` 是“……需要它”。这条路，只给实现了 `Error` 的类型开。
+
+引文省了三处，屏幕上比书上多 10 行。第一处在开头那个 `|` 后面。屏幕上先是第 6 行 `fn load() …`，它下面一行说明说的就是这个要求。再是第 7 行。第二处在箭头那行后面：2 行，说 `?` 左边这个结果的错误类型是 `ConfigError`。第三处在 `note:` 那行和最后一行之间：5 行，指着第 3 行的 `enum ConfigError`。
+
+为什么错：第 9 章说过，大信封什么错误都装得下。那句话有一个前提：这种错误得是“真正的错误类型”。也就是实现了 `std::error::Error` 这个 trait 的类型。一个普通的枚举，函数照样能把它装在 `Err` 里交回来。可它进不了大信封。第 9 章的 `anyhow::Error` 也是这样，只装实现了 `Error` 的错误。怎样改：用 thiserror，让它成为真正的错误类型。
+
+```rust
+// Rust —— ✅ 用 thiserror 让它成为真正的错误类型
+#[derive(Debug, thiserror::Error)]
+enum ConfigError {
+    #[error("the setting is unreadable")]
+    Unreadable,
+}
+fn load() -> Result<String, Box<dyn std::error::Error>> {
+    let text: Option<String> = None;
+    Ok(text.ok_or(ConfigError::Unreadable)?)
+}
+fn main() { println!("{}", load().unwrap_err()); }
+```
+
+上面这段 Rust 代码做的事：和写错的那段比，改了两处。第 2 行的 `#[derive(Debug)]` 换成了 `#[derive(Debug, thiserror::Error)]`。这里写全名 `thiserror::Error`，和先 `use thiserror::Error;` 再写 `Error` 完全一样，本章开头说过。第 4 行给变体配了一句消息。其余几行没动。运行 `cargo run`，屏幕上是 `the setting is unreadable`（这项设置读不了）。它就是第 4 行配的那句话。三个都试完，把 `src/main.rs` 换回原来那段：`main` 里只留一行 `println!("Hello, world!");`。
+
 > 📌 **另请参阅：** [第 9 章 — 错误处理](ch09-error-handling.md) 介绍了 `Result`、`?`，也第一次介绍了 `thiserror` 和 `anyhow`；[第 11 章 — From 和 Into trait](ch11-from-and-into-traits.md) 讲 `From`，也就是 `#[from]` 替你写的那种转换。
+
+***
+
+## 进阶：两道练习
+
+<details>
+<summary><strong>🏋️ 练习：游戏币小店</strong>（点击展开）</summary>
+
+**挑战**：写一个小店函数 `buy`（买）。它收两样东西：商品价格的文字，比如 `"50"`；你手里的游戏币数量。成功时交回买完还剩多少游戏币。两种失败都要收进一个错误枚举 `ShopError`。整个小店共用一个 `Result` 简称。
+
+1. 看一眼终端的提示符。提示符是终端最后那一行以 `PS` 开头的内容，第 2 章讲过。它的最后要是某个项目的名字，比如 `hello`，先输入 `cd ..`，回到上一级文件夹。终端要是在别的地方，就用第 2 章的办法。用文件资源管理器打开 `hello` 文件夹，在地址栏输入 `powershell`，按回车。终端开在 `hello` 里以后，再 `cd ..`。然后输入 `cargo new shop` 创建项目，`cd shop` 进入它，再 `cargo add thiserror`。下面的命令都在这个窗口里运行。
+2. 抄代码之前，把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。
+3. 把 `src/main.rs` 换成下面三段接起来的样子，段和段中间空一行。把两处 `/*  */` 换成真正的代码。`/*  */` 是留给你的空位：把 `/*`、`*/` 连同中间的空格整个删掉，把代码写在原来的地方。`//` 开头的注释可以不打，里面的 (1) (2) 只是给空位编的号。第一段为了省地方，最后一行前面没空一行。你想空也行。
+
+```rust,ignore
+// Rust —— 第一段：错误类型和简称
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+enum ShopError {
+    #[error("the price is not a number: {0}")]
+    NotANumber(#[from] std::num::ParseIntError),
+    // (1) 给下面的 TooExpensive 配一句消息：the price {price} is more than your {coins} coins
+    /*  */
+    TooExpensive { price: u32, coins: u32 },
+}
+type Result<T> = std::result::Result<T, ShopError>;
+```
+
+上面这段 Rust 代码做的事，一样一条：
+
+- `ShopError` 是“小店的错误”。`price`（价格）是商品要几个游戏币。`coins`（游戏币）是你手里有几个。最后一行是简称，题目已经写好。
+- `NotANumber`（不是数字）是来自底层的失败：价格的文字变不成数字。它带着 `#[from]`，`?` 会自动把这种错误装进来。
+- `TooExpensive`（太贵）是你自己定的规矩：钱不够。它不是从别的错误变来的，所以不带 `#[from]`，错误要由你亲手造。
+
+```rust,ignore
+// Rust —— 第二段
+fn buy(price: &str, coins: u32) -> Result<u32> {
+    // (2) 把 price 变成 u32，用 ? 接住解析失败
+    /*  */
+    if price > coins {
+        return Err(ShopError::TooExpensive { price, coins });
+    }
+    Ok(coins - price)
+}
+```
+
+```rust,ignore
+// Rust —— 第三段
+fn main() {
+    println!("{}", buy("50", 100).unwrap());         // 50
+    println!("{}", buy("abc", 100).unwrap_err());    // the price is not a number: invalid digit found in string
+    println!("{}", buy("500", 100).unwrap_err());    // the price 500 is more than your 100 coins
+}
+```
+
+4. 提示，分两处：
+   - **(1)** 写 `#[error("the price {price} is more than your {coins} coins")]`。照着上面 `NotANumber` 顶上那一行的样子写。`{price}`、`{coins}` 是变体里的两个字段，本章开头讲过。这句话的意思是“价格 {price} 比你的 {coins} 个游戏币多”。
+   - **(2)** 不给代码，只指路。错误一里 `read_port` 那一行，是用 `?` 接住 `parse()` 的失败。这里照着写，不一样的是要把结果存进一个变量。等号左边的 `price` 得标上类型 `u32`。等号右边的 `price` 是交进来的文字。同一个名字先装文字、再装数字，这是允许的：新的 `price` 会挡住旧的，第 3 章叫遮蔽。从这一行起，`price` 指的是数字。这一行自己写，写完再对照参考答案。
+5. 测一测：运行 `cargo run`，打印三行，和第三段注释写的一样。第二行 `the price is not a number` 是“价格不是数字”。第三行是 `(1)` 配的那句消息，`{price}` 和 `{coins}` 换成了 500 和 100。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+(1) 那一行填 `#[error("the price {price} is more than your {coins} coins")]`。(2) 那一行填 `let price: u32 = price.parse()?;`。
+
+**关键要点**：来自底层的失败，用带 `#[from]` 的变体装，`?` 自动换。你自己定的规矩，用带数据的变体装，错误由你亲手造。枚举和简称只写一次，函数签名里只写短短的 `Result<u32>`。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：给每种错误配一个编号</strong>（点击展开）</summary>
+
+**挑战**：程序运行的时候，人们常把发生的事一条一条记下来，这叫写日志。写日志的时候，人们常给每一种错误一个固定的短编号，比如 `user-not-found`。它比整句消息短。以后改了消息，编号也不用变。下面给这个 crate 的 `AppError` 写一个方法 `code`，交回每种错误的编号。
+
+1. 看一眼提示符。它的最后要是 `shop`，先输入 `cd ..`，回到上一级文件夹。终端要是在别的地方，就用地址栏的办法。用文件资源管理器打开 `shop` 文件夹，在地址栏输入 `powershell`，按回车。再 `cd ..`。然后输入 `cargo new codes` 创建项目，`cd codes` 进入它，再 `cargo add thiserror`。
+2. 输入法保持在英文。把 `src/main.rs` 换成下面两段接起来的样子，中间空一行。第一段题目给定，不用改。它的两句消息：`no user with id {id}` 是“没有这个编号的用户”，`could not read the user file` 是“读不了用户文件”。第二段有一处 `/*  */` 空位，换成真正的代码。`code` 是“编号”。`user-not-found` 是“用户没找到”，`file-unreadable` 是“文件读不了”。`missing` 是“丢失的”，这里指造出来的那个 `NotFound` 错误。
+
+```rust,ignore
+// Rust —— 第一段：题目给定，不用改
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+enum AppError {
+    #[error("no user with id {id}")]
+    NotFound { id: u32 },
+    #[error("could not read the user file")]
+    Io(#[from] std::io::Error),
+}
+```
+
+```rust,ignore
+// Rust —— 第二段
+impl AppError {
+    // (1) 写一个方法 code：match self，NotFound 交回 "user-not-found"，Io 交回 "file-unreadable"
+    /*  */
+}
+
+fn main() {
+    let missing = AppError::NotFound { id: 7 };
+    println!("[{}] {}", missing.code(), missing);       // [user-not-found] no user with id 7
+}
+```
+
+3. 提示，分四处：
+   - `impl AppError { … }` 是给枚举写方法的地方，第 6 章给 `OrderStatus` 写过。方法的第一行照第 6 章 `describe` 那个方法写：`fn code(&self) -> &'static str {`。`&self` 说“我只读一读点号前面那个错误”。`&'static str` 说交回一段直接写在代码里的文字。
+   - 里面写 `match self {`，两个分支各占一行。再写 `}` 关上 `match`，写 `}` 关上方法。题目里 `/*  */` 的下一行已经有一个 `}`，它关的是 `impl`。那一个不用动，也不要再多加。
+   - 第一个分支写 `AppError::NotFound { id: _ } => "user-not-found",`。`NotFound` 带着一个字段 `id`，这里用不着它。`id: _` 说“有这个字段，我不管它是几”。`_` 第 6 章讲过。
+   - 第二个分支不给代码，只指路：`Io` 的括号里装着一个错误，这里也用不着它。想想第 6 章的元组模式 `(_, 0)` 里 `_` 是什么意思。箭头后面是 `"file-unreadable"`。
+4. 测一测：运行 `cargo run`，打印 `[user-not-found] no user with id 7`（用户没找到：没有 7 号用户）。
+5. 再想一想：在第一段里给 `AppError` 加一个新变体 `Denied`（拒绝了），别忘了给它配一句 `#[error("…")]`。再运行 `cargo run`。编译器报 `E0004`，第 6.1 章讲过。它指着这里，让你回来补上编号。看完把 `Denied` 删掉。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+(1) 的空位填：
+
+```rust,ignore
+    fn code(&self) -> &'static str {
+        match self {
+            AppError::NotFound { id: _ } => "user-not-found",
+            AppError::Io(_) => "file-unreadable",
+        }
+    }
+```
+
+`Io(_)` 里的 `_` 和第 6 章 `(_, 0)` 里的一样：括号里有一个东西，我不管它是什么。
+
+**关键要点**：给枚举写方法，就是把跟每种错误有关的规矩集中到一处。`code` 列全了每个变体。以后加新变体，编译器会提醒你回来补上。
+
+</details>
+</details>
 
 ***
