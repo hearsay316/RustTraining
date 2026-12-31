@@ -102,6 +102,73 @@ Rust 的类型在运行时也“不在”了，但那是另一回事：编译器
 >
 > 对应到程序里：盒子是值；标签是类型；撕标签的是 `tsc`，它检查完就把类型删掉；出厂前的检查员是 Rust 编译器。
 
+### 进阶：一个变量，一种类型
+
+前面说过，JavaScript 的类型是贴在值上的，不是贴在变量上的。这件事有一个办法能亲眼看出来：`typeof`。
+
+> **📖 名词解释**（这一节的词）
+> - **`typeof`**：JavaScript 的一个运算符，用来问“这个值是什么类型”。答案是一段文字，比如 `"number"`。
+> - **运算符（operator）**：代码里做一个小动作的符号或关键字，比如加号 `+`、`typeof`。
+> - **`null`**：JavaScript 里表示“这里没有值”的一个值。它和 `undefined` 都表示“没有值”，但来路不同。`undefined` 是压根没提，比如对象里没有这一项。`null` 是数据里明写着“没有”，比如数据里直接写着 `"teacher": null`，意思是“班主任：没有”。
+> - **`NaN`**：JavaScript 里表示“不是数”的一个值。本章后面“暗中转换类型”那一节会细讲。
+> - **数组（array）**：把几个值按顺序排成一列。本章后面的名词表里有它。
+
+下面两段代码，读一读、比一比就行。运行的结果已经写在注释里。Rust 那一段想亲眼看，可以用 Rust Playground。Playground 是“操场”的意思，一个可以随便试的地方。它是一个网页，里面放着一个 Rust 编译器。把代码贴进去，点左上角的 RUN（运行）按钮，就能看到结果。它怎么用，本章后面“这一章常见的两个错误”那一节会细讲。
+
+```js
+// JavaScript —— 一个变量什么都能装；想知道它装的是什么，只能问一句 typeof
+let value = 3;
+console.log(typeof value);        // "number"
+value = "three";                  // 同一个变量，现在装的是一段文字：没人拦着
+console.log(typeof value);        // "string"
+value = null;                     // null 的意思是“这里没有值”
+console.log(typeof value);        // "object" —— 明明是“没有值”，却被说成“对象”
+console.log(typeof NaN);          // "number" —— NaN 的意思是“不是数”，类型却被说成“数字”
+console.log(typeof [1, 2]);       // "object" —— 一个数组，也被说成是“对象”
+```
+
+上面这段 JavaScript 代码做的事（行号把第一行注释算进去）：
+
+- 第 2 行：变量 `value`（值）装着数字 `3`。问一句 `typeof value`，回答 `"number"`，意思是“数字”。
+- 第 4 行：把 `value` 换成一段文字 `"three"`。同一个变量，装的东西换了类型，没有任何人拦着。再问一句，回答 `"string"`，意思是“一段文字”。
+- 第 6 行：把 `value` 换成 `null`，意思是“这里没有值”。可 `typeof value` 回答的却是 `"object"`，也就是“对象”。
+- 第 8 行：`NaN` 的意思是“不是数”。它的类型却被说成 `"number"`，也就是“数字”。
+- 第 9 行：一个数组，也被说成是 `"object"`。
+
+注释里给 `typeof` 的答案加了引号，是为了提醒你：它交回来的是一段文字。屏幕上打印文字时不带引号。所以真运行起来，你看到的是 `number`，没有引号。想靠 `typeof` 弄清手里拿的是什么，这几条例外得一条一条记住。Rust 不用你记：
+
+```rust
+// Rust —— 一个变量从生到死只有一种类型，用不着问
+fn main() {
+    let mut count: u32 = 3;        // count（个数）：u32 是一种整数
+    let name: &str = "Ada";        // name（名字）：&str 是一段文字
+    println!("{count} {name}");    // 3 Ada
+    count = 4;                     // 换成别的整数，可以
+    println!("{count}");           // 4
+    // count = "three";
+    // ❌ error[E0308]: mismatched types（类型不匹配：count 只能装整数，装不下文字）
+    // name = 3;
+    // ❌ error[E0308]: mismatched types（类型不匹配：name 只能装文字，装不下整数）
+}
+```
+
+上面这段 Rust 代码做的事（行号把第一行注释算进去）：
+
+- 第 3 行：造一个变量 `count`，类型定成了 `u32`，也就是一种整数。`let` 后面的 `mut` 是说：它以后的值可以换。
+- 第 4 行：造一个变量 `name`，类型是 `&str`，也就是一段文字。
+- 第 5 行：打印 `3 Ada`。引号里的 `{count}` 和 `{name}` 是两个占位符，也就是等着值来填的位置。它们会被换成那两个变量的值。
+- 第 6 行：把 `count` 换成 `4`。还是整数，可以。
+- 第 8 行和第 10 行是两行写错的代码，被注释掉了。下面说它错在哪。
+
+第 8 行想把 `count` 换成一段文字。第 10 行想把 `name` 换成一个数字。这两行是写错的代码，看它错在哪就行。想亲眼看报错，把一行开头的 `//` 去掉，贴进 Rust Playground 看一眼。看完把 `//` 加回去，再看另一行。第一行中文注释可以不打。不打的话，报错里的行号各减 1。
+
+编译器两次都报 `E0308`。报错的第一行写着 `mismatched types`，意思是“类型不匹配”。怎样看报错，本章后面“这一章常见的两个错误”那一节会教。这里先记住结论：能换的是值，不能换的是类型。`count` 可以从 `3` 换成 `4`，却永远装不下文字。
+
+所以在 Rust 里用不着 `typeof`。一个变量只有一个类型，而且从不改变。编译器早就知道，你不用问。`typeof null` 和 `typeof NaN` 这两种怪事，在 Rust 里也没有地方出现。
+
+- Rust 里没有一个表示“没有值”的值能装进 `count`。“没有值”在 Rust 里靠类型来表示。本章后面的 `Option` 会讲。
+- NaN 只出现在小数里，装不进整数。第 3 章会讲。
+
 ### WebAssembly：让 Rust 跑在浏览器和 Node 里
 
 WebAssembly（简称 Wasm）是一种二进制格式，也就是给机器读的格式，专门用来装编译好的程序，浏览器和 Node.js 都能运行它。它不绑定哪一门语言，很多语言都能编译成 WebAssembly，而 Rust 是其中工具做得最好的语言之一。
@@ -357,6 +424,91 @@ fn main() {
 
 注意 `&mut` 出现了两次：一次在函数的参数里，一次在调用的时候。两处都写上 `&mut`，函数才能改它借来的数据。所以凡是可能改动参数的调用，都很容易找到。没有 `mut` 的变量不能再赋值，也不能被改，这就是为什么 `main` 里的 `cart` 要写成 `let mut cart`。同一条规则还有更大的用处：它不许两段代码同时改同一个值（第 7 章和第 13 章会讲）。
 
+### 进阶：多一个名字，还是交出去
+
+前面讲的是函数改了别人的数组。可有时候连函数都不需要。把一个对象再赋给一个变量，它就已经被共用了。
+
+```js
+// JavaScript —— 把对象再赋给一个变量，只是多了一个名字：改哪一个，全都变
+const defaults = { theme: "light", fontSize: 14 };
+const ada = defaults;            // 没有复制：ada 和 defaults 是同一个对象
+const grace = defaults;          // grace 也指向这同一个对象
+ada.theme = "dark";              // Ada 只想改自己的设置……
+console.log(grace.theme);        // "dark" —— ……Grace 的设置却也跟着变了
+console.log(ada === defaults);   // true —— 不同的名字，同一个对象
+```
+
+上面这段 JavaScript 代码做的事（行号把第一行注释算进去）：
+
+- 第 2 行：造一个对象 `defaults`（默认设置）。它有两项：主题 `theme` 是 `"light"`（浅色），字号 `fontSize` 是 `14`。
+- 第 3 行、第 4 行：`ada` 和 `grace` 都“照着默认设置”来了一个。它们没有复制，只是给同一个对象多起了两个名字。
+- 第 5 行：把 `ada` 的主题改成 `"dark"`（深色）。本意只是改 Ada 自己的那一份。前面说过，`const` 只是说 `ada` 不能改指别的对象。对象里面的内容照样能改。
+- 第 6 行：打印 `grace.theme`，打出来的却是 `"dark"`。Grace 的设置也跟着变了。
+- 第 7 行：`ada === defaults` 是在问“`ada` 和 `defaults` 是不是同一个东西”。答案是 `true`。
+
+第 7 行的 `===` 是 JavaScript 的比较写法，相当于 Rust 的 `==`。它不先转换类型，直接比。两个对象用它比较，只有是同一个对象时才算相等。Rust 里，同样的一行赋值，意思完全不一样：
+
+```rust
+// Rust —— 赋值不是“再起一个名字”，是把值整个交给对方：这叫移动（move）
+struct Settings { theme: String, font_size: u32 }
+
+fn main() {
+    let defaults = Settings { theme: String::from("light"), font_size: 14 };
+    let ada = defaults;                              // 这个值现在归 ada 了
+    // println!("{}", defaults.theme);               // ❌ error[E0382]: borrow of moved value: `defaults`
+    println!("{} {}", ada.theme, ada.font_size);     // light 14
+}
+```
+
+上面这段 Rust 代码做的事（行号把第一行注释算进去）：
+
+- 第 2 行：`Settings` 是一个结构体，对应 JavaScript 里的对象。它有两项，也就是两个字段：`theme`（主题）和 `font_size`（字号）。
+- 第 5 行：造一份默认设置，交给 `defaults`。`String::from("light")` 是造一段文字，前面见过。
+- 第 6 行：`let ada = defaults`。这一行不是给同一个值多起一个名字。它把 `defaults` 手里的值整个交给了 `ada`。这叫**移动**（move）。
+- 第 8 行：`ada` 照常能用。打印它的主题和字号，是 `light 14`。
+
+第 7 行是写错的代码，被注释掉了。交出去以后，`defaults` 就不能再用了。想亲眼看报错，把开头的 `//` 去掉，贴进 Rust Playground 看一眼。看完把 `//` 加回去。第一行中文注释可以不打。不打的话，报错里的行号各减 1。
+
+编译器报 `E0382`。报错的第一行写着 `borrow of moved value`，意思是“用了一个已经被移走的值”。报错里还有一排小箭头 `^^^^^`，指着 `defaults.theme` 这整段。
+
+整数是例外。把一个整数赋给别的变量时，Rust 会复制一份，原来那个还能用。第 7 章会讲。
+
+> **💡 生活比喻**
+> JavaScript 的做法像一间公共储物间。东西放在 3 号柜里。谁要用，就抄一张小纸条，上面写着“东西在 3 号柜”。小纸条可以抄很多张，人人手里都有一张。拿着纸条的人都能去改柜子里的东西。谁改了，别人再打开柜子时都会看到。
+> Rust 的做法是把东西直接交到对方手上。东西到了对方手里，你的手就空了。你手上没有东西，就不会有两个人同时改同一样东西。
+>
+> 对应到程序里：3 号柜里的东西是对象 `{ theme: "light", fontSize: 14 }`。小纸条是变量 `defaults`、`ada` 和 `grace`，三张纸上写的是同一个柜号。“把东西交到对方手上”是 `let ada = defaults`，也就是移动。每个值只有一个主人，这条规则叫所有权。
+
+现实里的一样东西，没法凭空变成两份一模一样的。电脑里的数据可以，而且复制出来的一模一样。有时候你就是需要好几个设置，各改各的。Rust 不会替你偷偷复制，但你可以说出来：
+
+```rust
+// Rust —— 想要几份互不相干的设置，就明明白白地各复制一份
+#[derive(Clone)]
+struct Settings { theme: String, font_size: u32 }
+
+fn main() {
+    let defaults = Settings { theme: String::from("light"), font_size: 14 };
+    let mut ada = defaults.clone();                  // 复制一份，交给 ada
+    let grace = defaults.clone();                    // 再复制一份，交给 grace
+    ada.theme = String::from("dark");                // 改的是 ada 自己的那一份
+    println!("{} {} {}", defaults.theme, ada.theme, grace.theme);   // light dark light
+    println!("{}", grace.font_size);                 // 14
+}
+```
+
+上面这段 Rust 代码做的事（行号把第一行注释算进去）：
+
+- 第 2 行：`#[derive(Clone)]` 是请编译器替 `Settings` 自动写好“怎样复制一份”的代码。前面 `Item` 上面的 `#[derive(serde::Deserialize)]` 是同一类写法。
+- 第 6 行：造一份默认设置，交给 `defaults`。
+- 第 7 行：`defaults.clone()` 复制出一份新的，交给 `ada`。`clone` 就是“复制”。`mut` 前面说过：不加 `mut` 的变量不能改。`ada` 的主题待会儿要改，所以得加上。
+- 第 8 行：再复制一份，交给 `grace`。
+- 第 9 行：把 `ada` 那一份的主题改成深色。改的只是 `ada` 自己的那一份。
+- 第 10 行、第 11 行：三份的主题依次是 `light dark light`。`defaults` 和 `grace` 还是浅色。再打印 `grace` 的字号，是 `14`。
+
+三个变量各改各的，靠的不是运气。靠的是你亲手写上的 `.clone()`。要是漏了它，把第 7 行写成 `let mut ada = defaults;`，第 10 行就编译不过。`defaults` 已经交给 `ada` 了。报错还是前面那个 `E0382`。编译器还会多给一行 `help`（帮助）。那行写着 `consider cloning the value`，意思是“可以考虑复制一份”。
+
+移动和借用都是所有权的一部分。第 7 章会细讲。
+
 ### 沉重的依赖
 
 > **📖 名词解释**（这一节的词）
@@ -468,6 +620,253 @@ Rust 并不能让 bug 消失：你的逻辑照样可能写错，程序照样可�
 >
 > 对应到程序里：清单是类型和所有权；出发前的检查是编译器的工作；路上发现的意外是运行时的 bug；订错日期是你的逻辑错误，Rust 管不了。
 
+## 进阶：这一章常见的两个错误
+
+这一章的代码，你可能想亲手试一试。你还没在自己的电脑上安装 Rust。可以先不用装，用一个网页版的工具：Rust Playground。前面提过它一句。书开头的简介也讲过它怎么用。这里再说一遍最要紧的几步。
+
+用浏览器打开 Rust Playground。它的网址是下面这一行。
+
+[Rust Playground](https://play.rust-lang.org)
+
+网页中间是一个编辑框，里面已经有一小段代码。先点一下编辑框，按 Ctrl+A 全选，再按 Ctrl+V 粘贴你的代码。原来的内容就全换掉了。然后点左上角的 **RUN**（运行）按钮。编写这本书时，输出区在编辑器的下面，或者旁边。界面以后可能会变。输出区分成两块。程序打印的内容在 **Standard Output**（标准输出）那一块。编译器的报错在 **Standard Error**（标准错误输出）那一块。
+
+头几回动手，最容易撞上的是下面两个错。它们的根子是同一个：把 JavaScript 的习惯原样带了过来。
+
+### 先学一招：看报错，只看三处
+
+电脑报错时，会一下子刷出好多行。不用全读，只找这三处：
+
+1. **`error:` 开头的那一行。** 这是结论，说出错了什么事。
+2. **`-->` 开头的那一行。** 这是地点，说出错在第几行。
+3. **代码下面的记号。** `^^^^^` 像一排小箭头，指向上面的一个位置。`-------` 是一条横线，盖住一段代码。它们标出事的具体地方。
+
+其余的行，暂时可以不看。下面用两个真实的报错练一遍。
+
+### 错误一：照着 `console.log` 的写法用 `println!`
+
+> **📖 名词解释**（这一节的词）
+> - **占位符（placeholder）**：`println!` 的第一段文字里等着值来填的位置，写成 `{}`。后面的值会按顺序填进去。
+> - **格式字符串（format string）**：`println!` 括号里的第一段文字。它决定打印出来的那一行长什么样。
+> - **报错（error message）**：编译器不肯放过你的代码时打印出来的那段话。它带着出问题的行号，常常还有一句改法。
+
+JavaScript 的 `console.log` 想打印几个值就打印几个值。用逗号隔开就行：
+
+```js
+// JavaScript —— console.log 想打印几个值就打印几个，用逗号隔开
+const total = 7 + 3;
+console.log("Total:", total);             // Total: 10
+console.log("Total:", total, "yuan");     // Total: 10 yuan
+```
+
+上面这段 JavaScript 代码做的事：`total`（总数）是 `10`。两行 `console.log` 都先把引号里的文字打出来。再把后面用逗号隔开的值一个一个打出来，中间用空格分开。
+
+照这个样子写 `println!`，就错了：
+
+```rust,ignore
+// Rust —— ❌ 照着 console.log("Total:", total) 的写法，把值直接交给了 println!
+fn main() {
+    let total = 7 + 3;
+    println!("Total:", total);
+}
+```
+
+这段是写错的代码，看它错在哪就行。想亲眼看报错，把它整个贴进 Rust Playground，点 RUN。第一行中文注释可以不打。不打的话，报错里的行号各减 1。编译器报的是：
+
+```text
+error: argument never used
+ --> src/main.rs:4:24
+  |
+4 |     println!("Total:", total);
+  |              --------  ^^^^^ argument never used
+  |              |
+  |              formatting specifier missing
+```
+
+按三处来看。下面说的“报错第几行”，是从 `error:` 那一行往下数。它自己算第 1 行，只有 `|` 的行也算。
+
+- **结论**（报错第 1 行）：`argument never used`，意思是“有一个参数没被用上”。这里的“参数”说的是交给 `println!` 的那个值。
+- **地点**（报错第 2 行）：`src/main.rs:4:24`，第 4 行、第 24 个字符的位置。数的时候，空格也算。正是 `total` 开头的地方。
+- **记号**（报错第 5 行）：出事的那一行代码被原样摘出来，放在报错第 4 行。第 5 行的记号分两处：
+  - 横线 `--------` 指着 `"Total:"`。报错第 7 行说它 `formatting specifier missing`，意思是“少了占位符”。
+  - 小箭头 `^^^^^` 指着 `total`。后面跟着的 `argument never used`，是说这个值没被用上。
+
+为什么错：`println!` 不像 `console.log` 那样把逗号隔开的值一个一个打印出来。它只认第一段文字里的 `{}`。文字里一个 `{}` 都没有，后面的 `total` 就没地方可去。
+
+怎样改：在想显示值的地方写上 `{}`：
+
+```rust
+// Rust —— ✅ 文字里放一个 {}，值就填在那个位置
+fn main() {
+    let total = 7 + 3;
+    println!("Total: {}", total);   // Total: 10
+}
+```
+
+上面这段 Rust 代码做的事：引号里的 `{}` 是占位符。后面的 `total` 填进去，打印 `Total: 10`。
+
+这段报错的后面，编译器还多给了一段 `help`（帮助）。它直接说出了改法：
+
+```text
+help: format specifiers use curly braces, consider adding a format specifier
+  |
+4 |     println!("Total:{}", total);
+  |                     ++
+```
+
+`format specifiers use curly braces, consider adding a format specifier` 的意思是“占位符要用花括号写，可以考虑加一个占位符”。最后的 `++` 标出建议你加的那两个字符。
+
+自己试的时候，你还会看到一条警告（warning）。它的第一行是 ``unused variable: `total` ``，意思是变量 `total` 没被用上。它是同一个原因造成的。照上面的办法改好，这条警告也就没有了。
+
+以后看到 `argument never used`，先数一数。文字里有几个 `{}`，后面又有几个值。
+
+### 错误二：把 `Result` 盒子当成里面的数字用
+
+JavaScript 里，文字变成数字以后，马上能拿去加 1：
+
+```js
+// JavaScript —— Number(...) 把文字变成数字，变成以后马上能做加法
+console.log(Number("17") + 1);   // 18
+```
+
+上面这段 JavaScript 代码做的事：`Number("17")` 把文字 `"17"` 变成数字 `17`。变成以后，它直接就是数字，马上能加 1，打印 `18`。
+
+照这个样子写 Rust，就错了：
+
+```rust,ignore
+// Rust —— ❌ parse 交回来的是一个 Result 盒子，不是数字
+fn main() {
+    let age_text = "17";
+    let next_age = age_text.parse::<i32>() + 1;
+    println!("{next_age}");
+}
+```
+
+`age_text` 是“年龄的文字”，`next_age` 是“下一岁的年龄”。`parse::<i32>()` 里的 `::<i32>` 是在说“请变成 `i32` 这种整数”。
+
+这段也是写错的代码，看它错在哪就行。想亲眼看报错，把它整个贴进 Rust Playground，点 RUN。编译器报的是：
+
+```text
+error[E0369]: cannot add `{integer}` to `Result<i32, ParseIntError>`
+   --> src/main.rs:4:44
+    |
+  4 |     let next_age = age_text.parse::<i32>() + 1;
+    |                    ----------------------- ^ - {integer}
+    |                    |
+    |                    Result<i32, ParseIntError>
+```
+
+这段引文开头比上一段多空了两个格。那是因为报错后面没抄的几行里，出现了一个三位数的行号 `558`。编译器把所有行号都对齐成三位宽。前面每一行就跟着往右挪了两个格。不用管。按三处来看：
+
+- **结论**（报错第 1 行）：`cannot add … to …`，意思是“不能往一个 `Result` 上加一个整数”。这一行里还有两个词要看懂：
+  - `{integer}` 是编译器的写法，意思是“某个整数”，还没定下具体是哪一种。
+  - `ParseIntError` 是把文字解析成整数时出的错。
+- **地点**（报错第 2 行）：第 4 行、第 44 个字符的位置。正是加号的地方。
+- **记号**（报错第 5 行）：出事的那一行代码被原样摘出来，放在报错第 4 行。第 5 行的记号分三处：
+  - 小箭头 `^` 指着加号。
+  - 右边的短横线指着 `1`，它才是整数。后面的 `{integer}` 是给它贴的标签。
+  - 左边的长横线指着 `age_text.parse::<i32>()`。报错第 6 行、第 7 行说明它是什么：`Result<i32, ParseIntError>`，也就是一个盒子。
+
+报错到这里就摘完了。屏幕上后面还有几行，先不用看。
+
+为什么错：前面讲过，`parse` 可能失败。所以它交回来的不是数字，而是 `Result`。成功的时候，盒子里才装着数字。盒子不能直接做加法。
+
+怎样改：先把数字从盒子里取出来，再做加法。这里用 `expect`。前面说过它的意思：盒子是 `Ok` 就交出里面的值，是 `Err` 就让程序停下来。
+
+```rust
+// Rust —— ✅ 先把数字从盒子里取出来，再做加法
+fn main() {
+    let age_text = "17";
+    let age = age_text.parse::<i32>().expect("a number");
+    println!("{}", age + 1);   // 18
+}
+```
+
+上面这段 Rust 代码做的事：`expect` 把 `17` 从盒子里取出来，交给 `age`。`age + 1` 是真正的加法，打印 `18`。
+
+让程序停下来并不是唯一的做法。第 9 章会讲怎样好好地处理失败。
+
+***
+
+## 进阶（选读）：编译器拦得住什么，拦不住什么
+
+读不懂可以先跳过。
+
+读到这里，你也许会觉得：有了编译器，Rust 程序就不会出错了。不是这样。编译器很能干，但它只看得见你的代码。程序运行时才来的东西，它看不见。你脑子里想要的结果，它更看不见。把这一章的例子按“错误在哪一步被发现”排一排，就清楚了。
+
+> **📖 名词解释**（这一节的词）
+> - **精度（precision）**：一个数能保留多少位有效数字。精度不够，算出来的结果就差那么一点点。
+> - **逻辑（logic）**：程序里“先做什么、再做什么、什么情况下走哪一步”的安排。逻辑写错了，叫逻辑错误。
+
+> **💡 生活比喻**
+> 还是那个开火前检查菜谱的人。菜谱从头到尾他都看得到，菜谱上写错的地方他都找得出来。第 3 步该写“放两勺糖”，你却写成了一串电话号码。这一眼就能看出来。可是冰箱里的鸡蛋新不新鲜，他站在旁边看不出来。要等做菜的人打开冰箱才知道。所以他要求菜谱上写明“鸡蛋要是坏了怎么办”。再比如，菜谱上写着“从蛋盒里拿第 6 个鸡蛋”。蛋盒里只有 2 个。检查的人不知道蛋盒里有几个，不会拦。做菜的人伸手去拿，拿不到，就停下来叫你。检查的人也改不了你的秤。秤本身只能准到 0.1 克，称出来的数他再仔细也帮不上。至于这道菜合不合客人的口味，只有客人吃了才知道。
+>
+> 对应到程序里：菜谱是你的代码。检查菜谱的人是编译器。做菜的人是跑起来的程序。“该放糖的地方写了电话号码”，是把文字放进了要数字的地方。冰箱里的鸡蛋，是程序运行时才拿到的数据。文件里的内容、服务器发来的数据、用户敲进来的字，都是。“鸡蛋坏了怎么办”，是 `Result` 和 `Option`。“拿第 6 个鸡蛋”，是对一个 `Vec` 取第 6 项。`Vec` 是能变长的列表，它有几项要到运行时才知道。做菜的人停下来叫你，是 panic。那杆不完美的秤，是小数类型 `f64`。合不合口味，是你的逻辑。
+
+**第一层：编译器拦得住。** 凡是只看代码就能看出来的错，它都拦在程序运行之前。下面这些，它都拦：
+
+- 把文字当数字用。
+- 调用不存在的方法。
+- 给只借来读的列表排序。
+- 使用已经被移走的值。
+
+这一章的 Rust 代码里，带 ❌ 的地方说的都是这一层。JavaScript 代码里的 ❌ 是另一回事。那些错误要到程序运行时才冒出来。
+
+**第二层：拦不住，但它逼你面对。** 有些数据要到程序运行的时候才来。文件里写的价格是不是数字，服务器发来的 JSON 里有没有某个字段。编译器没办法提前知道。所以它换了一个办法：把“可能出事”写进类型里。
+
+- `parse` 交回来的是 `Result`。它可能成功，也可能失败。
+- 前面 `name_of` 那样的查找函数，交回来的是 `Option`。它可能有值，也可能没有。
+- 想拿出盒子里的值来用，就得先说清楚“失败”和“没有”的时候怎么办。不说，就编译不过。只有一种简写例外：`expect`。它的意思是“失败就让程序停下来”，本章前面见过。
+- 把一个 `Result` 晾在一边不理，编译器会给出警告。
+
+错误还是可能在运行时发生。但它不会悄悄溜过去。
+
+**第三层：拦不住，运行时才会停下。** 有些问题编译器确实看不出来。比如对一个只有两项的 `Vec` 取第 6 项。`Vec` 是前面名词表里说的“可以增减的数组”，也就是能变长的列表。它有几项要到运行时才知道。JavaScript 遇到这种事，悄悄给你一个 `undefined`，接着往下跑。Rust 的程序会停下来，并且明白地告诉你原因。这种“程序遇到不该发生的事，当场停下”叫 panic。前面说过它。第 5 章和第 9 章会细讲。
+
+长度写死在代码里的数组不一样。比如一个只有两项的数组，也去取第 6 项。这个编译器连它也拦得住。第 5 章会讲两者的区别。
+
+**第四层：谁都拦不住。** 你算错了，编译器不知道。一个常见的例子是小数：
+
+```js
+// JavaScript —— 三笔小额捐款加起来，和手算的总数不相等
+const sum = 0.1 + 0.2 + 0.3;
+console.log(sum);                // 0.6000000000000001
+console.log(sum === 0.6);        // false
+const cents = 10 + 20 + 30;      // 换个办法：按“分”记，用整数算
+console.log(cents);              // 60
+```
+
+上面这段 JavaScript 代码做的事：
+
+- 三笔捐款分别是 0.1 元、0.2 元、0.3 元。手算一共是 0.6 元。
+- 可 `sum`（总和）打印出来是 `0.6000000000000001`，末尾多了一个 1。所以 `sum === 0.6` 是 `false`。
+- 后两行是另一个办法：把捐款按“分”记成整数 10、20、30。`cents`（按分记的钱）加起来是 `60`，一点不差。
+
+Rust 也一样：
+
+```rust
+// Rust —— 同一种小数，同一个毛病：这一处编译器帮不上忙
+fn main() {
+    let sum = 0.1 + 0.2 + 0.3;
+    println!("{sum}");                    // 0.6000000000000001
+    println!("{}", sum == 0.6);           // false
+    let cents = 10 + 20 + 30;             // 换个办法：按“分”记，用整数算
+    println!("{cents}");                  // 60
+}
+```
+
+上面这段 Rust 代码做的事：和 JavaScript 一模一样。`sum` 打印出来同样是 `0.6000000000000001`。`sum == 0.6` 同样是 `false`。按“分”记成整数以后，算得准，打印 `60`。
+
+这段程序没有违反任何规则。编译器痛痛快快地放行了，连一句警告都没有。
+
+小数算不准，是因为计算机存放小数的办法本身带着一点误差。这就像把三分之一写成小数：0.3333…，写多少位都写不完，只能在某一位截掉。Rust 的 `f64` 和 JavaScript 的 `number` 用的是同一种办法。所以毛病也一模一样。编译器检查的是“你有没有违反规则”，不是“答案对不对”。为什么小数会有误差、该怎样对付，第 3 章会细讲。
+
+所以 Rust 的承诺不是“程序不会有 bug”。它的承诺是两条：
+
+- 能在代码里看出来的错，在程序运行之前就告诉你。
+- 看不出来、但可以预料的错，变成一个值交到你手里，让你没法装作没看见。
+
+剩下的，比如写错的逻辑和不准的小数，还得靠你自己。知道了它能做什么、不能做什么，才能在对的地方用它。
+
 ***
 
 ## 速查表：Rust 和 JavaScript
@@ -505,6 +904,165 @@ Rust 并不能让 bug 消失：你的逻辑照样可能写错，程序照样可�
 3. **JavaScript** 悄悄把调用者的数组排了序，没有任何人发现。**Rust** 拒绝编译：`&[String]` 只是把值借出去读，排序需要 `&mut`。
 
 **关键要点**：这些情况，JavaScript 都要等到程序运行的时候才发现。Rust 在程序开始之前就拒绝了其中的大部分，剩下那些则以一个值（`Option`、`Result`）的形式交到你手里，让你没法忽略。
+
+</details>
+</details>
+
+下面再出两道题。两道题现在就能做，不用在自己的电脑上装 Rust。用前面说过的 Rust Playground 就行。先点一下编辑框，按 Ctrl+A 全选，再粘贴代码，把原来的内容全换掉。点 RUN，看输出区。忘了怎么用，翻回“这一章常见的两个错误”那一节看一眼。
+
+题目里有要你自己打字的地方。先把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。
+
+下面要写的程序都只用到 Rust 自带的东西。这一章里搭服务器的那段代码要用到别的 crate。等第 2 章建好项目、学会把 crate 加进项目以后，再运行它。读 JSON 的那段，Rust Playground 其实也能跑。想试就试。
+
+<details>
+<summary><strong>🏋️ 练习：三行会出事的 JavaScript</strong>（点击展开）</summary>
+
+**挑战**：下面这段 JavaScript 程序记录班费的收缴情况。数学班收了 5 元，美术班收了 3 元，却被记成了文字 `"3"`。它只有三行 `console.log`，每一行都有问题。先找出它们。再写一个 Rust 程序，让同样的问题在编译时就被拦住。
+
+```js
+// JavaScript —— 三行 console.log，每一行都有问题
+const fee = { math: 5, art: "3" };
+console.log(fee.math + fee.art);
+console.log(fee.science * 2);
+console.log(fee.teacher.name);
+```
+
+上面这段 JavaScript 代码做的事：`fee`（班费）是一个对象，里面只有两项。`math`（数学班收的钱）是 `5`。`art`（美术班收的钱）是文字 `"3"`。三行 `console.log` 想依次打印三样东西：两班一共收了多少元、科学班收的钱的两倍、班主任的名字。
+
+1. 先别运行。逐行说出它会发生什么。哪一行打印出来的答案是错的，却不报错？哪一行得到 `NaN`？哪一行会让程序崩掉？想好以后先做下面的题。最后再对参考答案。
+2. 打开 Rust Playground，把下面的骨架贴进去。把两处 `/* (1) */` 这样的空位换成真正的代码。`/*  */` 平时是注释的写法，这里当成留给你的空位。把 `/*`、`*/` 连同里面的字整个删掉，把代码写在那里。
+
+```rust,ignore
+// Rust —— 骨架：两处空位要你填
+struct Fee { math: u32, art: u32, teacher: /* (1) */ }
+
+fn main() {
+    let fee = Fee { math: 5, art: 3, teacher: None };
+    println!("{}", fee.math + fee.art);              // 8
+    match fee.teacher {
+        Some(name) => println!("teacher: {name}"),
+        None => /* (2) */,                           // 打印 no teacher
+    }
+}
+```
+
+3. 先看懂骨架（行号把第一行注释算进去）。第 2 行定义结构体 `Fee`。它有三个字段。`math` 和 `art` 是 `u32`，也就是整数。第 5 行造一个 `fee`：数学班 5 元，美术班 3 元，班主任暂时没有。第 6 行打印两班的总和。第 7 行到第 10 行的 `match` 处理班主任的两种情况。
+4. 提示，分两处：
+   - **(1)** 给代码。写 `Option<String>`。班主任的名字可能还没有。“可能有、也可能没有”，前面讲过用 `Option` 表示。里面装的是一段文字，所以是 `String`。
+   - **(2)** 想一想再写。看上一行 `Some(name) => …` 是怎么打印的。这一支要打印 `no teacher`。
+5. 点 RUN。应该打印两行：`8` 和 `no teacher`。
+6. 试一试编译器怎么拦。把第 5 行的 `art: 3` 改成 `art: "3"`，再点 RUN。读报错的结论那一行和记号指的地方。结论是 `error[E0308]`，类型不匹配。记号指着 `"3"`，旁边写着 `expected u32, found &str`，意思是“要的是 u32，你给的是一段文字”。看完换回 `3`。
+7. 在第 6 行的上面加一行 `println!("{}", fee.science);`，点 RUN。结论那一行是 `no field science on type Fee`，意思是“`Fee` 里没有叫 `science` 的字段”。报错还会列出 `Fee` 真有的三个字段。看完把这一行删掉。
+8. 把第 5 行的 `teacher: None` 换成 `teacher: Some(String::from("Linus"))`，点 RUN。这次程序走的是 `Some` 那一支，打印 `teacher: Linus`。看完换回 `None`。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+// Rust —— 参考答案：字段和类型都写死在结构体里，写错的地方过不了编译这一关
+struct Fee { math: u32, art: u32, teacher: Option<String> }
+
+fn main() {
+    let fee = Fee { math: 5, art: 3, teacher: None };
+    println!("{}", fee.math + fee.art);             // 8
+    match fee.teacher {
+        Some(name) => println!("teacher: {name}"),
+        None => println!("no teacher"),             // teacher 是 None，程序走的是这一行
+    }
+}
+```
+
+上面这段 Rust 代码做的事：`fee` 的三个字段都写得对。所以 `fee.math + fee.art` 是真正的加法，打印 `8`。`teacher` 是 `None`，程序走的是 `match` 里 `None` 那一支，打印 `no teacher`。换成 `Some(…)` 以后走的是另一支，打印 `teacher: Linus`。
+
+第 1 步，JavaScript 那三行的答案：
+
+- 第一行打印 `53`。数字 `5` 遇到文字 `"3"`，加号变成了拼接。没有报错，但答案是错的。
+- 第二行打印 `NaN`。`fee` 里根本没有 `science` 这一项，是 `undefined`。`undefined` 乘 2 得到 `NaN`。
+- 第三行让程序崩掉。`fee.teacher` 也是 `undefined`。读它的 `name`，报 `TypeError`。
+
+这三行问题，到 Rust 里一行都出不了事。前两行被编译器拦住了，程序根本跑不起来。第三行的“可能没有班主任”变成了 `Option`。`match` 逼你把“没有”的时候怎么办也写上。
+
+**关键要点**：结构体把每个字段的名字和类型都写死了。类型不对，或者去读结构体里没有的字段，都过不了编译这一关。“可能没有”的东西用 `Option` 表示，编译器会逼你把两种情况都处理好。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：每人一份账号</strong>（点击展开）</summary>
+
+**挑战**：一个网站给新账号准备了一份“模板”。在 JavaScript 里，照着模板建出来的两个账号其实是同一个对象。请写一个 Rust 程序，让 `ada` 和 `grace` 各有一份真正属于自己的账号。
+
+```js
+// JavaScript —— 两个新账号都是从同一个“模板”对象来的
+const template = { nick: "guest", level: 1 };
+const ada = template;
+const grace = template;
+ada.level = 99;
+console.log(ada.level, grace.level, template.level);   // 99 99 99 —— 只改了 ada，三个全变了
+```
+
+上面这段 JavaScript 代码做的事：`template`（模板）是一个对象，有两项。昵称 `nick` 是 `"guest"`（客人），等级 `level` 是 `1`。`ada` 和 `grace` 都“照着模板”来了一个。其实只是给同一个对象多起了两个名字。把 `ada.level` 改成 `99` 以后，三个名字看到的等级全都是 `99`。
+
+1. 把下面的骨架贴进 Rust Playground，把原来的内容全换掉。把两处空位换成真正的代码。填法和上一道题一样。
+
+```rust,ignore
+// Rust —— 骨架：两处空位要你填
+#[derive(Clone)]
+struct Account { nick: String, level: u32 }
+fn main() {
+    let template = Account { nick: String::from("guest"), level: 1 };
+    // (1) 给 ada 复制一份。ada 待会儿要改，得多写一个什么字？
+    /* (1) */
+    let grace = /* (2) */;              // (2) 给 grace 复制一份
+    ada.level = 99;
+    println!("{} {} {}", template.level, ada.level, grace.level);
+    println!("{} {} {}", template.nick, ada.nick, grace.nick);
+}
+```
+
+2. 先看懂骨架（行号把第一行注释算进去）。第 2 行的 `#[derive(Clone)]` 让 `Account` 可以被复制。第 3 行定义结构体 `Account`，有两个字段。`nick` 是一段文字，`level` 是整数。第 5 行造一份模板账号。
+3. 提示，分两处：
+   - **(1)** 想一想再写。这一行和下面 `grace` 那一行写法一样，只把名字换成 `ada`。区别是 `ada` 待会儿要改。想想前面 `let mut cart` 那一行，`let` 后面多的是一个什么字？
+   - **(2)** 给代码。写 `template.clone()`。前面“多一个名字，还是交出去”那一节的第二段程序，就是这样复制的。
+4. 点 RUN。应该打印两行：`1 99 1` 和 `guest guest guest`。
+
+做错了会看到什么。(1) 忘了写 `mut`，点 RUN 会报 `error[E0594]`。这个编号这一章第一次见到。结论那一行是 `cannot assign to ada.level`，意思是“不能给 `ada.level` 赋值”。地点那一行指向第 9 行，就是 `ada.level = 99;` 那一行。编译器还会给一行 `help`（帮助）。它直接告诉你怎么改：`consider changing this to be mutable`，意思是“可以考虑把它改成可变的”。它下面还写着改好以后的第 7 行：`let mut ada = template.clone();`。把 `mut` 加上，再点 RUN。
+
+5. 最后试一试不复制、直接赋值。在程序的最后一个 `}` 的上面加下面两行，点 RUN。
+
+```rust,ignore
+let taken = template;
+println!("{}", template.level);
+```
+
+6. 读报错的结论那一行和记号指的地方。结论是 `error[E0382]`：`borrow of moved value`，意思是“用了一个已经交出去的值”。`template` 把值交给了 `taken`（拿走的那份），自己空了。编译器还会在 `help`（帮助）那一行提醒你：`consider cloning the value`，意思是“可以考虑复制一份”。
+7. 还会多一条警告，说 `taken` 没被用上。先不用管。看懂以后，把加的两行删掉。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+// Rust —— 参考答案：每人一份副本，改了自己这份，别人不受影响
+#[derive(Clone)]
+struct Account { nick: String, level: u32 }
+
+fn main() {
+    let template = Account { nick: String::from("guest"), level: 1 };
+    let mut ada = template.clone();      // ada 的一份
+    let grace = template.clone();        // grace 的一份
+    ada.level = 99;
+    println!("{} {} {}", template.level, ada.level, grace.level);   // 1 99 1
+    println!("{} {} {}", template.nick, ada.nick, grace.nick);      // guest guest guest
+}
+```
+
+上面这段 Rust 代码做的事：`template.clone()` 复制出两份账号。所以 `ada` 把自己的等级改成 `99` 以后，`template` 和 `grace` 的等级还是 `1`。三个 `nick` 也都还是 `"guest"`。
+
+第 3 步 (1) 的答案是 `mut`：`ada` 要被修改，所以写的是 `let mut ada`。
+
+第 5 步加的两行，是不复制、直接赋值的样子。`template` 把值交给了 `taken`，再打印 `template.level` 就报 `E0382`。这就是前面讲过的移动。
+
+**关键要点**：在 Rust 里，`let b = a` 不是给同一个值多起一个名字，而是把值交给对方。整数这种小东西例外，会复制一份，第 7 章会讲。想让几个变量各有一份，就得明明白白地用 `.clone()` 复制。复制了几份、谁改的是哪一份，全都可以从代码里读出来。
 
 </details>
 </details>
