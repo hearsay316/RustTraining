@@ -79,6 +79,76 @@ fn main() {
 
 这个做法有一个名字，叫**让不合法的状态根本表示不出来**（making invalid states unrepresentable）：“既激活又封禁”不是一个任何人能造出来的值，所以你本来要写的那句检查不需要了，测试也不会漏掉它。而且 `can_log_in` 必须处理每一个变体：漏掉一个，程序就编译不过。`Option<T>` 和 `Result<T, E>` 是同一个思路，分别对付“可能没有东西”和“这件事失败了”。所以写函数时先写签名（signature，也就是函数的名字、参数和返回类型），再问一句：调用的人能不能传一个没有意义的值进来？能的话，就改类型，直到答案是“不能”：该用枚举的地方别用 `String`；该用 `struct UserId(u32)` 的地方别直接用 `u32`（`struct UserId(u32)` 是一个只装着一个 `u32` 的小结构体，这样“用户编号”和普通数字就成了两种不同的类型，谁也冒充不了谁）。
 
+### 进阶：每种状态只带自己要的数据
+
+`Status` 的三个变体都只是一个名字。更多的时候，每种状态还带着自己的数据。一个包裹在运输中，就得有运单号。已签收，就得有签收人。在 JavaScript 里，最省事的写法是把所有字段都放进同一个对象，不管现在是什么状态。
+
+```js
+// JavaScript —— 一条记录带着所有字段，不管现在是什么状态
+const parcel = { state: "moving", tracking: null, signedBy: null };
+function describe(parcel) {
+  if (parcel.state === "waiting") return "not shipped yet";
+  if (parcel.state === "moving") return "on its way: " + parcel.tracking;
+  return "signed by " + parcel.signedBy;
+}
+console.log(describe(parcel));   // on its way: null
+```
+
+上面这段 JavaScript 代码做的事：`parcel`（包裹）有三个字段。`state`（状态）是 `"moving"`（运输中）。`tracking`（运单号）和 `signedBy`（签收人）都是 `null`，表示“这里没有值”（第 6 章讲过）。`describe`（描述）按状态拼一句话，分三种。`===` 是 JavaScript 的严格相等，相当于 Rust 的 `==`。第一种，状态是等待，交回 `not shipped yet`（还没寄出）。第二种，状态是运输中，交回 `on its way:`（在路上），后面用 `+` 接上运单号。第三种：前两种都不是，就当作已签收。交回 `signed by`（由谁签收），后面接上签收人的名字。
+
+这个包裹是第二种。可它的运单号是 `null`，接上去就成了 `null` 这四个字母。于是打印 `on its way: null`。程序没报错，却把一句错话交了出去。
+
+它和本章开头那个“既激活又封禁”的用户是同一种毛病。几个字段各管各的，凑出了一个不该有的组合。
+
+Rust 的办法：让每种变体只带自己需要的数据。想亲手试：下面三段合起来是一个程序。先把 `hello` 项目（第 2 章建的）里 `src/main.rs` 的内容全删掉，再把三段贴进去，中间各空一行。不删原来的内容，文件里就有两个 `main`，编译不过。然后运行 `cargo run`。
+
+```rust
+// Rust —— 每个变体只带这种状态需要的数据，要的字段不写就造不出来
+enum Parcel {
+    Waiting,                             // 还没寄出：什么都不用带
+    Moving { tracking: String },         // 运输中：必须带运单号
+    Delivered { signed_by: String },     // 已签收：必须带签收人的名字
+}
+```
+
+上面这段 Rust 代码做的事：`Waiting`（还没寄出）什么都不带。`Moving { tracking: String }`（运输中）必须带一个运单号。`Delivered { signed_by: String }`（已签收）必须带签收人的名字。变体里带数据的写法，第 6 章讲过。
+
+```rust,ignore
+// Rust —— match 分情况，每种情况只能用到自己带的数据
+fn describe(parcel: &Parcel) -> String {
+    match parcel {
+        Parcel::Waiting => String::from("not shipped yet"),
+        Parcel::Moving { tracking } => format!("on its way: {tracking}"),
+        Parcel::Delivered { signed_by } => format!("signed by {signed_by}"),
+    }
+}
+```
+
+上面这段 Rust 代码做的事：`match` 按变体分三种情况。`Parcel::Moving` 读作“`Parcel` 里面的 `Moving`”。`Parcel::Moving { tracking }` 对上变体的同时，把里面的运单号交给变量 `tracking`。引号里带花括号的 `{tracking}`，是把变量 `tracking` 的值直接填进这句话里。`Waiting` 那一支用不到任何数据。`Delivered` 那一支只能拿到签收人，拿不到运单号。
+
+```rust,ignore
+// Rust —— 造三个包裹，依次打印
+fn main() {
+    let parcels = [
+        Parcel::Waiting,
+        Parcel::Moving { tracking: String::from("SF123") },
+        Parcel::Delivered { signed_by: String::from("Ada") },
+    ];
+    for parcel in &parcels {
+        println!("{}", describe(parcel));
+    }
+    // let broken = Parcel::Moving { };   // ❌ error[E0063]: missing field `tracking`（少了字段 tracking）
+}
+```
+
+上面这段 Rust 代码做的事：`let parcels = [ … ];` 用方括号直接写出一个数组（第 3 章讲过）。数组长度固定，这里正好三个包裹。`vec!` 造的是能变长的 `Vec`（第 5 章讲过），这里用不着。方括号里造了三个包裹。`Waiting` 后面什么都不用写。`Moving` 后面的花括号里写着运单号。
+
+这里的 `Parcel::Moving { tracking: String::from("SF123") }` 和上面 `describe` 里的 `Parcel::Moving { tracking }` 长得像，意思正相反。这里花括号里是 `名字: 值`，是装进去，造一个新包裹。那里花括号里只有一个名字，是拆开，把里面的运单号取出来用。
+
+循环把每个包裹交给 `describe`，依次打印 `not shipped yet`、`on its way: SF123`、`signed by Ada`。最后那行被注释掉的 `Parcel::Moving { }` 想造一个没有运单号的运输中包裹。编译器拒绝，报 `E0063`，说少了字段 `tracking`。想亲眼看，取消那一行的注释，就是把行首的 `//` 删掉，运行一次，看完把 `//` 加回去。
+
+这里省掉的，是你本来要写的那种检查：“要是正在运输，运单号在不在？”数据挪进了变体，这个问题就不存在了。反过来，要是把这条记录写成一个结构体：一个 `state` 字段，再加两个 `Option<String>` 字段。毛病就回来了。`Some` 照样能出现在不该出现的状态旁边。
+
 ### 先是对手，后来是帮手
 
 > **📖 名词解释**（这一节的新面孔）
@@ -420,6 +490,348 @@ fn main() {
 >
 > 对应到程序里：名录是被借用的集合（比如 `scores`）；按着的那一页是借用；抄几行，是用 `copied()`、`clone()` 或 `to_string()` 把小值复制出来；记页码，是用下标代替引用；抄一整页带走，是返回自己拥有的 `String`；先列单子再改，是 `Object.keys` 那种“先收集，再修改”；把书还回去的那一刻，就是借用结束的位置。
 
+***
+
+## 进阶：好代码是什么样
+
+这一章讲了四样东西：用类型来设计、错误怎样处理、哪些习惯要扔掉、报错怎样看。它们各自回答一个问题。合起来，其实是在回答一个更大的问题：好代码长什么样？
+
+好代码的标准只有一条：**别人一眼能看懂。** 这个“别人”包括三个月后的你。到那时你早忘了当初怎么想的。你看自己写的代码，和看别人写的一样吃力。
+
+具体是四条，一条一条说。
+
+- **名字说清楚装的是什么。** `let a = 3;` 过三个月谁也不知道 `a` 是什么。写成 `let width = 3;` 就清楚了。`width` 是“宽”。
+- **函数短，只做一件事。** 一个函数一屏能看完最好。长到要翻页，就拆成两个。拆出来的每个，名字都能用一句话说清。前面“给每一步起名字，再缩短借用”那一节把一个长算式拆成几行 `let`，是同一个道理。
+- **不该出错的地方，让错写不出来。** 这是“只可能有这几种情况”那一节说的。可能的情形用 `enum`、`Option`、`Result` 列全了，不该有的组合就造不出来。
+- **该出错的地方，交回 `Result`。** 这是“什么时候 `unwrap` 是可以接受的”那一节说的。用户打错字、文件不在、网络断了，这些都料得到。料得到的失败，交回 `Err`，不要 `unwrap()`。
+
+这四条，光靠自己的眼睛查，容易漏。前两条工具帮不上。名字清不清楚、函数长不长，只有人看得出来。后两条主要靠编译器按类型把关，Rust 自带的两样工具只帮上一点边。两样工具都是让管家 cargo 运行一个程序，不用另装。第 2 章说过，Rust 的工具架上有 `rustfmt` 和 `clippy`。`cargo fmt` 运行的是 `rustfmt`，`cargo clippy` 运行的是 `clippy`。
+
+> **📖 名词解释**（这一节的词）
+> - **排版**：代码在文件里怎么摆。哪里换行、一行开头空几格（这叫缩进）、哪里空一格，都是排版。
+> - **`cargo fmt`**：让管家 cargo 运行排版工具 rustfmt。它把项目里的源代码重新排一遍。`fmt` 是 format（排版）的缩写。
+> - **警告（warning）**：一种提醒。它说“这里写得不好”，不说“这里错了”。有警告，程序照样能编译、能运行。
+> - **`return`**：马上从函数里交回一个值。函数里它后面的代码不再执行。
+
+> **💡 生活比喻**
+> 作文写好了，你请字写得好的同桌帮你重新抄一遍。他一个字不改，只管每段开头空两格、标点各占一格、字和字留一样宽。抄完再交给语文老师。老师圈出啰嗦的句子，在旁边写上“删掉这个字”。
+>
+> 对应到程序里：你的原稿是源代码 `main.rs`。抄写的同桌是 `cargo fmt`，它只管排得整齐。语文老师还是 clippy，前面用它比喻过。老师写的“删掉这个字”，是 clippy 警告里 `help:` 后面的那几行。
+>
+> 和抄写不一样的地方：电脑不会另抄一份。`cargo fmt` 直接把 `main.rs` 改成排好的样子。
+
+想亲手试这两样工具，照这六步做：
+
+1. 把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。
+2. 打开一个终端，停在放 `hello` 的那个文件夹里。它是上一级文件夹，`hello` 在它里面。终端没开着，就用文件资源管理器打开这个上一级文件夹，在地址栏输入 `powershell`，按回车。这是第 2 章的办法，只是打开的是上一级文件夹。
+3. 在终端里输入 `cd hello`，进入它。提示符的最后是 `hello`，就说明对了。
+4. 在编辑器里点“文件 → 打开文件夹”，选 `hello`。再点开 `src` 里的 `main.rs`。
+5. 把里面的内容全删掉，换成下一节开头那段代码，保存。
+6. 在 `hello` 文件夹里的终端运行命令，看结果。每试完一段，再换下一段。
+
+提示符的最后不是 `hello` 就运行，命令会说找不到 `Cargo.toml`，第 2 章见过这个报错。回到放 `hello` 的那个文件夹，重新 `cd hello`。
+
+### 工具一：`cargo fmt`，自动排整齐
+
+先看一段排得乱的代码。它能编译、能运行，只是难看。
+
+```rust
+// Rust —— 能编译、能运行，只是排得乱
+fn area(width:u32,  height:u32) -> u32{
+        width*height
+}
+fn main(){
+    let width=3; let height = 4;
+        println!( "area: {}", area( width,height ) );
+}
+```
+
+上面这段 Rust 代码做的事：`area`（面积）收两个数，交出它们相乘的结果。两个数是 `width`（宽）和 `height`（高）。`main` 里宽是 3、高是 4。它调用 `area`，打印 `area: 12`。代码本身没有错，只是乱。乱在哪几行，从上往下看。行号把第一行注释算在内，编译器数的也是这个。
+
+- 第 2 行：逗号后面，第一个不空格，第二个却空了两格。`u32` 和 `{` 之间也没空格。
+- 第 3 行：`width*height` 前面空了八格，`*` 两边没有空格。
+- 第 5 行：`fn main(){` 的 `)` 和 `{` 挨在一起。
+- 第 6 行：挤着两句 `let`。`width=3` 的等号两边不空，`height = 4` 却空了。
+- 第 7 行：`println!` 前面空了八格，括号里也多了空格。
+
+读的人看着费劲。
+
+把这段换进 `src/main.rs`，保存。保存这一步不能省。`cargo fmt` 读的是硬盘上的文件，没保存的内容它看不见。然后在 `hello` 文件夹里的终端运行：
+
+```bash
+$ cargo fmt
+```
+
+`$` 后面是你的命令。`$` 本身不用打，第 2 章说过。按回车，屏幕上什么也没多打。这是对的。`cargo fmt` 已经直接把 `main.rs` 改了。回到编辑器看，代码变成了这样：
+
+```rust
+// Rust —— 能编译、能运行，只是排得乱
+fn area(width: u32, height: u32) -> u32 {
+    width * height
+}
+fn main() {
+    let width = 3;
+    let height = 4;
+    println!("area: {}", area(width, height));
+}
+```
+
+上面这段 Rust 代码做的事和刚才一模一样，运行还是打印 `area: 12`。变的只是排版。和上面那五条一一对应：
+
+- 第 2 行：逗号后面统一空一格。`u32` 和 `{` 之间空了一格。
+- 第 3 行：前面的八格变成四格。`*` 两边各空一格。
+- 第 5 行：`fn main(){` 变成 `fn main() {`。
+- 原第 6 行：拆成第 6、7 两行，一句一行。等号两边统一空一格。
+- 原第 7 行：前面的八格变成四格。括号里多出来的空格去掉了。
+
+第一行注释还是原来那句。cargo fmt 只动空格、换行和缩进，不改任何一句话，也不动注释。再运行 `cargo run`，打印还是 `area: 12`。想再试一次，把排得乱的那段重新贴进去，保存，再运行一遍 `cargo fmt`。
+
+### 工具二：`cargo clippy`，挑毛病
+
+排版整齐了，再看代码本身写得地不地道。这是 clippy 的活。前面说过，`cargo build` 像门卫，只管程序能不能编译。clippy 像语文老师，专圈“啰嗦”“不规范”的句子。这一节带你亲眼看一次老师怎么圈。
+
+把下面这段换进 `src/main.rs`，保存。
+
+```rust
+// Rust —— ⚠️ 函数最后一行写了 return，clippy 会提意见
+fn price(age: u8) -> u32 {
+    if age < 13 {
+        return 20;
+    }
+    return 50;
+}
+
+fn main() {
+    println!("{}", price(15));
+}
+```
+
+上面这段 Rust 代码做的事：`price`（票价）按年龄定价。不到 13 岁，交回 20。否则交回 50。`main` 里查 15 岁的票价，打印 `50`。它能编译、能运行。`cargo build` 照样放行，只打几行 `Compiling`、`Finished`，不说你的代码有什么毛病。在 `hello` 文件夹里的终端运行：
+
+```bash
+$ cargo clippy
+```
+
+屏幕上先打一行 `Checking hello …`（正在检查）。接着是 clippy 的一条意见。其中的几行是这样的：
+
+```text
+warning: unneeded `return` statement
+ --> src\main.rs:6:5
+  |
+6 |     return 50;
+  |     ^^^^^^^^^
+help: remove `return`
+6 -     return 50;
+6 +     50
+```
+
+这条意见，还是看三处。下面说“引文第 N 行”，指的是书里引的这八行。从 `warning:` 那一行数起，它是第 1 行。
+
+- **结论**（引文第 1 行）：`warning` 是“警告”。`unneeded` 是“不需要的”。整句是说：这个 `return` 是多余的。原话是 ``warning: unneeded `return` statement``。
+- **地点**（引文第 2 行）：`src\main.rs:6:5`。代码第 6 行、第 5 个字符。空格也算字符：这一行开头有 4 个空格，`return` 的 `r` 正好是第 5 个。代码的行号把第一行注释算在内。你没抄注释，就是第 5 行。Windows 上路径里的斜杠是 `\`。macOS 和 Linux 上写成 `src/main.rs`，只是斜杠的方向不同。
+- **箭头**（引文第 4、5 行）：第 4 行是出事的那一行代码，原样摘出来。第 5 行一排 `^` 指着 `return 50;` 这几个字。
+
+和编译器的报错一样，clippy 的意见常常也带一条**建议**。引文第 6 行 ``help: remove `return` ``，`help` 是“帮忙”。这句是说“把 `return` 去掉”。引文第 7、8 行是改法。`6 -` 开头的那一行是原来的写法。`6 +` 开头的那一行是改成的样子。照它说的，`return` 和末尾的分号 `;` 一起去掉，只剩 `50`。
+
+书里省略了五行。你在屏幕上会多看到它们，三处：
+
+- 箭头那一行下面，有一行只有 `|`，还有两行以 `=` 开头。`=` 开头的一个是网址，一条是给编译器看的说明，先不用管。
+- `help:` 那行下面，还有一行只有 `|` 的。
+- `6 +` 那行下面，还有一行只有 `|` 的。
+
+所以从 `warning:` 往下数，`warning:` 算第 1 行。`help:` 在屏幕上是第 9 行，不是第 6 行。`6 +` 那行在屏幕上是第 12 行。再往下空一行，是一句总结，末尾是 `generated 1 warning`。意思是“hello 这个程序有 1 条警告”。它后面括号里还接着 ``run `cargo clippy --fix …` ``。那是一条命令，意思是“运行它，这一条不用你动手，自动改好”。现在不用管。再往下才是 `Finished`。
+
+照着建议改。`return 20;` 那一行不用动。它在 `if` 里面，意思是“不到 13 岁就提前交回 20”，不多余。最后一行的 `return` 和分号 `;` 一起去掉，只留 `50`：
+
+```rust
+// Rust —— ✅ 最后一行直接写值，不写 return
+fn price(age: u8) -> u32 {
+    if age < 13 {
+        return 20;
+    }
+    50
+}
+
+fn main() {
+    println!("{}", price(15));
+}
+```
+
+上面这段 Rust 代码做的事：最后一行直接写 `50`，不写 `return`。函数最后一行不加分号，它的值就是函数交回的值（第 4 章讲过）。再运行 `cargo clippy`，一条警告也没有了，只剩 `Checking`、`Finished`（检查完了）这两行。再运行 `cargo run`，还是打印 `50`。别只删 `return`、留下 `50;`。多了那个分号，函数就什么也没交回，编译不过，报 `E0308`（第 4 章见过）。
+
+clippy 的意见是警告，不是报错。不理它，程序照样能编译、能运行。可是老师圈的句子，先改掉再往下走。前面说过这话。每条意见都带着地点和建议，照着改不费事。写完代码的顺序就是一句话：先 `cargo fmt` 排整齐，再 `cargo clippy` 看有没有意见，最后 `cargo run`。前两个谁先谁后都行。
+
+***
+
+## 进阶：这一章常见的三个错误
+
+下面三个，几乎人人都会遇到一次。第一个编译器帮不了你。第二个要运行起来才看得到。第三个编译器会提醒，可提醒很容易被当成耳旁风。
+
+这几段是写错的代码，看它错在哪就行。想亲眼看报错，先把 `hello` 项目里 `src/main.rs` 的内容全删掉。再把这段换进去，运行一次，看完换成下一段。第一行中文注释可以不打，不打的话报错里的行号各减 1。抄代码之前，把输入法切到英文。报错里的路径照 Windows 的屏幕抄，斜杠是 `\`。macOS 和 Linux 上是 `/`。
+
+### 错误一：名字没说清装的是什么
+
+先讲一个小故事。三个月前，你给班里的义卖会写了一个算账的程序。今天同学说：“一支笔的价钱改成 35，你再算一遍。”你打开 `main.rs`，看到的是这样：
+
+```rust
+// Rust —— ⚠️ 能编译、能运行，可是 x、y、z 装的是什么，得猜
+fn main() {
+    let x = 30;
+    let y = 4;
+    let z = x * y;
+    println!("{}", z);   // 120
+}
+```
+
+上面这段 Rust 代码做的事：`x` 乘 `y`，结果装进 `z`，打印 `120`。它没有错，运行得很好。可是 `x`、`y`、`z` 是什么？是价钱、数量、总价？还是别的？你想不起来。你只能把整个程序从头读一遍，猜哪一个是要改的。猜错了，就改错了地方。
+
+这是编译器帮不上的忙。`x` 是个合法的名字，它不报错，也不警告。只有读代码的人吃力。读代码的人，常常就是三个月后的你。
+
+改法很简单：名字里说出它装的是什么。
+
+```rust
+// Rust —— ✅ 名字说了装的是什么，一看就知道改哪一行
+fn main() {
+    let pen_price = 30;        // 一支笔的价钱
+    let pen_count = 4;         // 笔有几支
+    let total = pen_price * pen_count;
+    println!("{total}");       // 120
+}
+```
+
+上面这段 Rust 代码做的事和刚才一模一样，还是打印 `120`。可是同学一说“笔的价钱”，你一眼就找到 `pen_price` 那一行。`pen_price` 是“笔的价钱”，`pen_count` 是“笔的数量”，`total` 是“总价”。名字里有几个词，就用下划线 `_` 连起来，像 `pen_price`。这是 Rust 的习惯写法。
+
+起名字，记住三条：
+
+- 名字说出装的是什么，不说它排第几。`a`、`b`、`x` 只是序号。`tmp` 是 temporary（临时的）的缩写，等于没起名。
+- 名字长一点没关系。`pen_price` 比 `pp` 强。
+- 函数的名字说它做的事。`read_age` 一看就知道是“读年龄”。`fn f()` 就得点进去看。
+
+### 错误二：该交回 `Result` 的地方用了 `unwrap()`
+
+你写了一个问年龄的小程序。年龄是用户打进去的文字，程序从命令行参数读到它（第 2 章讲过）。有的用户会打错。下面的代码为了短，先把用户可能打的一个字写成例子 `"x"`。真正让用户打字，就把 `"x"` 换成从参数读来的文字。毛病一样。
+
+```rust
+// Rust —— ❌ 用户打进来一个不是数字的字，程序就直接崩溃
+fn read_age(text: &str) -> u8 {
+    text.parse::<u8>().unwrap()
+}
+
+fn main() {
+    let age = read_age("x");
+    println!("next year: {}", age + 1);
+}
+```
+
+上面这段 Rust 代码做的事：`read_age`（读年龄）想把文字变成数字。`parse::<u8>()` 把文字变成 `u8` 数字，`::<u8>` 说明要变成哪一种数字（第 11 章讲过）。后面接的 `.unwrap()` 的意思是“变不成就崩溃”。这一整行是函数的最后一行，末尾不加分号，算出的值就是函数交回的值（第 4 章讲过）。`main` 里传进去的是 `"x"`。运行 `cargo run`，程序崩溃了。屏幕上先打几行 `Compiling`、`Finished`、`Running`（正在编译、编译完成、正在运行），空一行，接着是这几行：
+
+```text
+thread 'main' (…) panicked at src\main.rs:3:24:
+called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+
+这是崩溃的报错，不是编译的报错。看三处，和编译报错的三处不太一样。下面说“引文第 N 行”，指的是书里引的这三行，从 `thread` 那一行数起。
+
+- **地点**（引文第 1 行）：`panicked at src\main.rs:3:24:`。`panicked` 是“崩了”。Rust 把程序崩溃叫 panic，第 3 章说过。地点是代码第 3 行、第 24 个字符，正是 `unwrap` 的第一个字母。`thread 'main'` 是“名叫 `main` 的线程”，程序一开始就在跑的那一个。括号里的 `…` 是线程的编号，每次运行都不一样，书上用 `…` 代替。
+- **原因**（引文第 2 行）：这句是说“对一个装着 `Err` 的 `Result` 调用了 `unwrap()`”。英文是 ``called `Result::unwrap()` on an `Err` value``。后面 `ParseIntError { kind: InvalidDigit }` 是失败的具体说明。`ParseIntError` 是“把文字变成整数的错误”。`InvalidDigit` 是“遇到了不是数字的字符”。
+- **提示**（引文第 3 行）：`note:` 是“备注”。这句让你设置一个环境变量，来看更详细的崩溃经过。环境变量像贴在公告栏上的便条，第 2 章讲过。现在不用管。
+
+再往下，cargo 还会打一行 `error: process didn't exit successfully … (exit code: 101)`。意思是“程序没有正常结束，退出码是 101”。Rust 程序崩溃时，退出码是 101。
+
+为什么错：`unwrap()` 的意思是“这里失败了，就是程序写错了，停下”。可用户打错字，不是程序写错了，是预料之中的事。前面说过，亲手写的字面量用 `unwrap()` 没问题。那是因为你确定它对。`"x"` 在这里代表用户打的字，你事先不知道会是什么。前面也说过：来自程序外面的输入，不要 `unwrap()`。这个函数该交回 `Result`。
+
+改法：`read_age` 交回 `Result`。变不成数字，就交回 `Err`，让调用的人决定怎么办：
+
+```rust
+// Rust —— ✅ 变不成数字，就把失败交给调用的人
+fn read_age(text: &str) -> Result<u8, String> {
+    match text.parse::<u8>() {
+        Ok(age) => Ok(age),
+        Err(_) => Err(String::from("not a number")),
+    }
+}
+```
+
+上面这段 Rust 代码做的事：签名里返回类型从 `u8` 换成了 `Result<u8, String>`。签名就是函数的第一行：名字、参数、交回的类型。`match` 分两种情况（第 9 章讲过）。变成功了，`Ok(age) => Ok(age)` 把数字原样装进 `Ok` 交回去。变失败了，`Err(_)` 对上任何一种失败。`_` 表示“不管原来的错误是什么”。交回一句说明 `not a number`（不是数字）。
+
+`main` 跟着改。两段合成一个文件，中间空一行：
+
+```rust,ignore
+// Rust —— ✅ main 分两种情况处理
+fn main() {
+    match read_age("x") {
+        Ok(age) => println!("next year: {}", age + 1),
+        Err(message) => println!("could not read the age: {message}"),
+    }
+}
+```
+
+上面这段 Rust 代码做的事：`read_age("x")` 交回的是 `Err`。所以走 `Err(message)` 这一条，打印 `could not read the age: not a number`（读不出年龄：不是数字）。程序没有崩溃，正常结束。把 `"x"` 换成 `"12"`，走 `Ok(age)` 那一条，打印 `next year: 13`。`unwrap()` 不是不能用，前面说过它没问题的三种地方。只是来自外面的输入，一次都别用。
+
+### 错误三：算好的东西忘了用，警告也不理
+
+你算好了一个总价，想把它打印出来。运行以后，屏幕上打印的却是件数。再往上翻，还有一段提醒。在 JavaScript 里，同样的事没有人会提醒你：
+
+```js
+// JavaScript —— 算好了 total 没用上，没有任何提醒
+const prices = [30, 45, 120];
+const total = prices[0] + prices[1] + prices[2];
+console.log(`${prices.length} items`);   // 3 items —— 没人提醒 total 没用上
+```
+
+上面这段 JavaScript 代码做的事：`prices`（价钱）是三样东西的价钱。中间那行把三样加起来，装进 `total`（总价）。最后一行打印的是件数 `3 items`。`total` 根本没出现在里面。程序不报错，也不提醒。
+
+Rust 不一样。算好的东西没用上，它会提醒：
+
+```rust
+// Rust —— ⚠️ 算好了 total，却一次也没用
+fn main() {
+    let prices = [30, 45, 120];
+    let total: u32 = prices.iter().sum();
+    println!("{} items", prices.len());
+}
+```
+
+上面这段 Rust 代码做的事和 JavaScript 那段一样。`prices` 是用方括号直接写出来的数组，长度固定（前面讲过）。`prices.iter().sum()` 把它们加起来，装进 `total`，类型是 `u32`（`iter` 和 `sum` 第 12 章讲过）。最后一行打印的是件数 `3 items`。`total` 根本没出现在里面。运行 `cargo run`，程序照样能编译、能运行。可屏幕上多了一段提醒，在 `3 items` 的上面：
+
+```text
+warning: unused variable: `total`
+ --> src\main.rs:4:9
+  |
+4 |     let total: u32 = prices.iter().sum();
+  |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_total`
+  |
+  = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+```
+
+这条提醒，还是看三处。下面说“引文第 N 行”，指的是书里引的这七行，从 `warning:` 那一行数起。
+
+- **结论**（引文第 1 行）：`warning` 后面是 ``unused variable: `total` ``。`unused` 是“没用过”。变量 `total` 造出来了，一次也没人用。
+- **地点**（引文第 2 行）：`src\main.rs:4:9`。代码第 4 行、第 9 个字符，正是 `total` 的第一个字母。
+- **箭头**（引文第 4、5 行）：第 4 行是那行代码，原样摘出来。第 5 行的 `^^^^` 指着 `total`。
+
+建议这次没有另起一行，跟在箭头的后面，以 `help:` 开头。它让你把名字改成 `_total`。意思是“要是故意的，就在名字前面加一个下划线”。最后两行以 `|` 和 `=` 开头，是边框和一条说明，先不用管。
+
+这条提醒其实来自编译器本身，不是 clippy。`cargo build` 也会打印它。`cargo clippy` 把编译器的提醒和它自己的意见一起列出来，所以平时只跑 `cargo clippy` 一个就够。
+
+为什么错：不是代码第 4 行写错了，是代码第 5 行漏了它。你算了 `total`，打印的时候忘了用。编译器不知道你想要什么。它只能提醒“有个东西造出来没用”。这种提醒常常指向一个真正的漏洞。
+
+改法：把 `total` 用上。
+
+```rust
+// Rust —— ✅ total 用上了，警告也就没了
+fn main() {
+    let prices = [30, 45, 120];
+    let total: u32 = prices.iter().sum();
+    println!("total: {total}");
+}
+```
+
+上面这段 Rust 代码做的事：最后一行打印 `total: 195`。`total` 用上了，再运行 `cargo run`，那段提醒没了。有时你确实想先造一个值、留着以后用。那就照建议说的，名字前加 `_`，写成 `_total`。提醒就不再来了。
+
+三条合起来。名字是给读代码的人看的，编译器管不了，得你自己上心。`unwrap()` 用在外面的输入上，程序会崩溃。警告不理，漏洞就留到了运行的时候。
+
 > 📌 **另请参阅：** [第 7 章 — 所有权与借用](ch07-ownership-and-borrowing.md) 讲的是 `E0382` 和 `E0502` 背后的移动和借用；[第 9 章 — 错误处理](ch09-error-handling.md) 完整地讲 `Result`、`?` 和 panic；[第 12 章 — 闭包和迭代器](ch12-closures-and-iterators.md) 有一张数组方法和它们对应的 Rust 写法的速查表。
 
 ---
@@ -462,6 +874,147 @@ fn main() {
 上面这段 Rust 代码做的事：`User` 的状态不再是布尔值，而是枚举 `Status`。`label` 只借用 `&User`，用 `match` 按状态拼出一句话作为结果，没有 `clone()`，也没有 `return`；`main` 直接写 `label(&user)`。`Ada` 是 `Active`，所以打印出 `Ada is active`。
 
 **关键要点**：状态由类型来装，函数只借用、不复制。一个本该用枚举的布尔值、`clone()`、一个按值传递的参数、一个提前的 `return`，四个习惯一次改掉。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：用类型代替两个布尔参数</strong>（点击展开）</summary>
+
+**挑战**：一个寄包裹的程序，本来用两个布尔值当函数的参数。调用时写 `ship("Wuhan", true, false)`，没人看得懂哪个是快递、哪个是保价。改成枚举以后，调用处读得出来：`ship("Wuhan", Speed::Express, Cover::Plain)`。有人改了一半，缺的定义留给你补。补完再加一种运输方式。
+
+1. 打开一个终端。没有终端开着，照第 2 章的办法开一个。用文件资源管理器打开放项目的那个文件夹。在地址栏输入 `powershell`，按回车。看提示符的最后。它要是某个项目的名字，比如 `hello`，先输入 `cd ..`，回到上一级文件夹。然后用 `cargo new ship` 创建项目，再 `cd ship` 进入它。下面的命令都在这个窗口里运行。
+2. 抄代码之前，把输入法切到英文。按一下 Shift，或者点任务栏右下角的“中”，让它变成“英”。中文输入法打出来的括号、引号、分号，电脑不认。
+3. 在编辑器里点“文件 → 打开文件夹”，选 `ship`。再点开 `src` 里的 `main.rs`，把里面的内容全删掉，换成下面的骨架。两段合成一个文件，中间空一行。
+
+```rust,ignore
+enum Speed { Truck, Express }
+/* (1) */        // 定义枚举 Cover（保不保价）：两个变体 Plain（不保价）、Insured（保价）
+fn ship(city: &str, speed: Speed, cover: Cover) -> String {
+    let how = match speed {        // how 是“怎么运”
+        Speed::Truck => "by truck",
+        Speed::Express => "by express",
+    };
+    match cover {
+        Cover::Plain => format!("ship to {city} {how}"),
+        /* (2) */        // 保价：句子开头一样，最后多接 ", insured"
+    }
+}
+```
+
+```rust,ignore
+fn main() {
+    println!("{}", ship("Wuhan", Speed::Express, Cover::Plain));
+    /* (3) */        // 打印 ship to Xi'an by truck, insured
+}
+```
+
+4. 先认识几样东西，一样一条：
+   - `ship` 是“寄”，`city` 是“城市”，`cover` 是“保不保价”，`how` 是“怎么运”。保价是寄快递时多付一点钱，丢了照价赔。`Speed` 是“运输方式”，`Truck` 是“卡车”，`Express` 是“快递”。
+   - `Speed::Express` 读作“`Speed` 里面的 `Express`”（`::` 读作“里面的”，第 2 章讲过）。
+   - `format!` 和 `println!` 是一家的。它不打印，而是拼出一段文字交回来（第 3 章讲过）。
+   - `/* (1) */` 是一条注释。`/*` 和 `*/` 中间夹着的 `(1)` 是这一处的编号。骨架里有三处这样的注释，就是留给你的三个空位。
+5. 提示，分三处：
+   - **(1)** 照着上一行 `Speed` 的样子写：`enum Cover { Plain, Insured }`。
+   - **(2)** 照着上面 `Cover::Plain` 那一行写。开头换成 `Cover::Insured =>`。`format!` 里的句子最后多接 `, insured`。这一行的末尾有逗号，别漏。这一行自己写，写完对照参考答案。
+   - **(3)** 照着上面那一行写。三个参数依次换成城市 `"Xi'an"`、卡车、保价。它们在代码里长什么样，回头看看题目开头那句话。写法只放在参考答案里。
+6. 把三处 `/* (…) */` 整个删掉，连 `(1)` 这样的编号一起，把代码写在原来的地方。中文注释可以不打。然后运行 `cargo run`。填对的话，依次打印 `ship to Wuhan by express`、`ship to Xi'an by truck, insured`。
+7. 再往前一步：给 `Speed` 加一个变体 `Boat`（船运）。先别动下面的 `match`，直接运行 `cargo run`。编译器报 `E0004`（第 6 章见过），说 `match` 漏了 `Speed::Boat` 这一种情况。它在告诉你该补哪儿。补上 `Speed::Boat => "by boat",`，再在 `main` 里加一行调用，打印 `ship to Chongqing by boat, insured`。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+第 7 步以前的样子：
+
+```rust
+enum Speed { Truck, Express }
+enum Cover { Plain, Insured }
+fn ship(city: &str, speed: Speed, cover: Cover) -> String {
+    let how = match speed {
+        Speed::Truck => "by truck",
+        Speed::Express => "by express",
+    };
+    match cover {
+        Cover::Plain => format!("ship to {city} {how}"),
+        Cover::Insured => format!("ship to {city} {how}, insured"),
+    }
+}
+```
+
+(1) 那里填 `enum Cover { Plain, Insured }`。(2) 那里填 `Cover::Insured => format!("ship to {city} {how}, insured"),`。(3) 那里填 `println!("{}", ship("Xi'an", Speed::Truck, Cover::Insured));`。
+
+第 7 步的改法：最上面那行 `enum Speed` 改成 `enum Speed { Truck, Express, Boat }`。`match speed` 里补一行 `Speed::Boat => "by boat",`。`main` 里加一行 `println!("{}", ship("Chongqing", Speed::Boat, Cover::Insured));`。三个打印依次是 `ship to Wuhan by express`、`ship to Xi'an by truck, insured`、`ship to Chongqing by boat, insured`。
+
+**关键要点**：一个布尔参数只写着 `true` 或 `false`，读的人得去翻函数的定义才知道它问的是什么。一个枚举参数把答案写在名字里。第 7 步里编译器指给你的那一处，就是“先是对手，后来是帮手”：它替你记着每一种情况。
+
+</details>
+</details>
+
+<details>
+<summary><strong>🏋️ 练习：修掉 clippy 的三条意见</strong>（点击展开）</summary>
+
+**挑战**：下面的程序能编译、能运行，`cargo run` 打印 `3 welcome not allowed`。`cargo clippy` 却有三条意见。把它们全部改掉，打印结果要保持不变。
+
+1. 打开一个终端。没有终端开着，照练习一第 1 步的办法开一个。看提示符的最后。它要是某个项目的名字，比如 `ship`，先输入 `cd ..`，回到上一级文件夹。然后用 `cargo new fix` 创建项目，再 `cd fix` 进入它。输入法保持在英文。
+2. 在编辑器里点“文件 → 打开文件夹”，选 `fix`。再点开 `src` 里的 `main.rs`，把里面的内容全删掉，换成下面这段。`verdict` 是“判定”，`ticket` 是“有没有票”。打印的 `welcome` 是“欢迎进来”，`not allowed` 是“不许进”。这段没有第一行注释，行号从 `fn verdict` 算起。
+
+```rust
+fn verdict(age: u8, ticket: bool) -> String {
+    if age >= 13 {
+        if ticket == true {
+            return String::from("welcome");
+        }
+    }
+    String::from("not allowed")
+}
+fn main() {
+    let ages = vec![12, 15, 18];
+    println!("{} {} {}", ages.len(), verdict(15, true), verdict(12, true));
+}
+```
+
+3. 运行 `cargo run`，确认打印 `3 welcome not allowed`。再运行 `cargo clippy`。它列出三条意见，一条一个 `warning:`。先找每条的 `-->` 那一行，看它指着第几行，再读那一条的 `help:`。
+4. 三条意见，各有一句开头的话。一条一句：
+   - 第一条：``this `if` statement can be collapsed``。意思是“两个 `if` 可以合成一个”。
+   - 第二条：`equality checks against true are unnecessary`。意思是“和 `true` 比较是多余的”。
+   - 第三条：``useless use of `vec!` ``。意思是“这里用不着 `vec!`”。
+
+clippy 的措辞随版本略有不同，`help:` 后面给的改法也可能不同。比如第三条，有的版本让你换成 `&[12, 15, 18]`，前面多一个 `&`。两种都能用，以你屏幕上的为准。第二条长这样：
+
+```text
+warning: equality checks against true are unnecessary
+ --> src\main.rs:3:12
+  |
+3 |         if ticket == true {
+  |            ^^^^^^^^^^^^^^ help: try: `ticket`
+```
+
+5. 提示，分三处：
+   - **第一条**：两个条件用 `&&` 连起来，读作“而且”（本章开头讲过）。合成一句 `if age >= 13 && ticket == true {`。里面那对花括号去掉一层。先只改这一处。
+   - **第二条**：改完第一条再运行 `cargo clippy`，第二条的意见还在，只是行号变了。`help:` 后面已经把改法写出来了：``try: `ticket` ``。照着它改。这一处自己写，写完对照参考答案。
+   - **第三条**：`help:` 也把改法写出来了。`vec![12, 15, 18]` 换成 `[12, 15, 18]`。方括号直接写出来的是一个数组，长度固定（前面讲过）。这里只是数一数有几样，用不着 `vec!`。
+6. 改完再运行 `cargo clippy`，一条警告也不该剩。再运行 `cargo run`，还是那句话。
+
+<details>
+<summary>🔑 参考答案</summary>
+
+```rust
+// Rust —— 答案：三条意见都改掉了
+fn verdict(age: u8, ticket: bool) -> String {
+    if age >= 13 && ticket {
+        return String::from("welcome");
+    }
+    String::from("not allowed")
+}
+fn main() {
+    let ages = [12, 15, 18];
+    println!("{} {} {}", ages.len(), verdict(15, true), verdict(12, true));
+}
+```
+
+第一条照提示合成 `if age >= 13 && ticket == true {` 以后，第二条的意见还在，指着这一行的 `== true`。把 `ticket == true` 换成 `ticket`，才是参考答案第 3 行的样子。第三条改完，`ages` 从 `vec!` 造的列表换成了一个数组。`ages.len()` 对数组和列表都能用，所以不用动。
+
+**关键要点**：clippy 的意见不是错误，可它指出的每一处都在说“你写的比你需要的多”。先看 `-->` 找到行，再看 `help:` 找改法。改完再跑一遍 `cargo clippy` 和 `cargo run`。前者确认一条警告也不剩，后者确认程序做的事没有变。
 
 </details>
 </details>
